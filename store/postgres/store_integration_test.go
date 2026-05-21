@@ -102,6 +102,8 @@ func TestMigrateCreatesSchema(t *testing.T) {
 		"authkit_principal_roles",
 		"authkit_provisioning_rules",
 		"authkit_provisioning_rule_roles",
+		"authkit_passkey_users",
+		"authkit_passkey_credentials",
 	} {
 		t.Run(table, func(t *testing.T) {
 			var exists bool
@@ -120,10 +122,10 @@ func TestMigrateCreatesSchema(t *testing.T) {
 	}
 
 	var migrationRows int
-	err := pool.QueryRow(ctx, `select count(*) from authkit_schema_migrations where version in (1, 2, 3, 4, 5)`).
+	err := pool.QueryRow(ctx, `select count(*) from authkit_schema_migrations where version in (1, 2, 3, 4, 5, 6)`).
 		Scan(&migrationRows)
 	require.NoError(t, err)
-	assert.Equal(t, 5, migrationRows)
+	assert.Equal(t, 6, migrationRows)
 }
 
 func TestMigrateConcurrentCalls(t *testing.T) {
@@ -148,10 +150,10 @@ func TestMigrateConcurrentCalls(t *testing.T) {
 	}
 
 	var migrationRows int
-	err := pool.QueryRow(ctx, `select count(*) from authkit_schema_migrations where version in (1, 2, 3, 4, 5)`).
+	err := pool.QueryRow(ctx, `select count(*) from authkit_schema_migrations where version in (1, 2, 3, 4, 5, 6)`).
 		Scan(&migrationRows)
 	require.NoError(t, err)
-	assert.Equal(t, 5, migrationRows)
+	assert.Equal(t, 6, migrationRows)
 }
 
 func newPostgresPool(t *testing.T) *pgxpool.Pool {
@@ -189,6 +191,8 @@ func resetStore(t *testing.T, pool *pgxpool.Pool) {
 	_, err := pool.Exec(
 		context.Background(),
 		`truncate table
+			authkit_passkey_credentials,
+			authkit_passkey_users,
 			authkit_provisioning_rule_roles,
 			authkit_provisioning_rules,
 			authkit_oidc_providers,
