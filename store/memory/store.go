@@ -12,6 +12,7 @@ import (
 	"github.com/meigma/authkit"
 	"github.com/meigma/authkit/apikey"
 	"github.com/meigma/authkit/oidc"
+	"github.com/meigma/authkit/passkey"
 	"github.com/meigma/authkit/provisioning"
 )
 
@@ -19,16 +20,20 @@ const principalIDPrefix = "principal_"
 
 // Store keeps principals, external identity links, API tokens, and OIDC provider trust in memory.
 type Store struct {
-	mu                  sync.RWMutex
-	nextPrincipalNumber int
-	principals          map[string]authkit.Principal
-	roles               map[string]authkit.Role
-	roleActions         map[string]map[string]struct{}
-	principalRoles      map[string]map[string]struct{}
-	provisioningRules   map[string]authkit.ProvisioningRule
-	links               map[identityKey]authkit.ExternalIdentity
-	tokens              map[string]apikey.StoredToken
-	providers           map[string]oidc.Provider
+	mu                           sync.RWMutex
+	nextPrincipalNumber          int
+	principals                   map[string]authkit.Principal
+	roles                        map[string]authkit.Role
+	roleActions                  map[string]map[string]struct{}
+	principalRoles               map[string]map[string]struct{}
+	provisioningRules            map[string]authkit.ProvisioningRule
+	links                        map[identityKey]authkit.ExternalIdentity
+	tokens                       map[string]apikey.StoredToken
+	providers                    map[string]oidc.Provider
+	passkeyUsersByPrincipal      map[passkeyPrincipalKey]passkey.User
+	passkeyUsersByHandle         map[passkeyHandleKey]passkey.User
+	passkeyCredentialsByID       map[passkeyCredentialKey]passkey.Credential
+	passkeyCredentialIDsByHandle map[passkeyHandleKey]map[string]struct{}
 }
 
 type identityKey struct {
@@ -36,18 +41,37 @@ type identityKey struct {
 	subject  string
 }
 
+type passkeyPrincipalKey struct {
+	rpID        string
+	principalID string
+}
+
+type passkeyHandleKey struct {
+	rpID   string
+	handle string
+}
+
+type passkeyCredentialKey struct {
+	rpID         string
+	credentialID string
+}
+
 // NewStore creates an empty in-memory store.
 func NewStore() *Store {
 	return &Store{
-		nextPrincipalNumber: 1,
-		principals:          make(map[string]authkit.Principal),
-		roles:               make(map[string]authkit.Role),
-		roleActions:         make(map[string]map[string]struct{}),
-		principalRoles:      make(map[string]map[string]struct{}),
-		provisioningRules:   make(map[string]authkit.ProvisioningRule),
-		links:               make(map[identityKey]authkit.ExternalIdentity),
-		tokens:              make(map[string]apikey.StoredToken),
-		providers:           make(map[string]oidc.Provider),
+		nextPrincipalNumber:          1,
+		principals:                   make(map[string]authkit.Principal),
+		roles:                        make(map[string]authkit.Role),
+		roleActions:                  make(map[string]map[string]struct{}),
+		principalRoles:               make(map[string]map[string]struct{}),
+		provisioningRules:            make(map[string]authkit.ProvisioningRule),
+		links:                        make(map[identityKey]authkit.ExternalIdentity),
+		tokens:                       make(map[string]apikey.StoredToken),
+		providers:                    make(map[string]oidc.Provider),
+		passkeyUsersByPrincipal:      make(map[passkeyPrincipalKey]passkey.User),
+		passkeyUsersByHandle:         make(map[passkeyHandleKey]passkey.User),
+		passkeyCredentialsByID:       make(map[passkeyCredentialKey]passkey.Credential),
+		passkeyCredentialIDsByHandle: make(map[passkeyHandleKey]map[string]struct{}),
 	}
 }
 
