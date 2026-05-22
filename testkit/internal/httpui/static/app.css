@@ -168,6 +168,25 @@ button.danger:hover {
   max-width: 34rem;
 }
 
+.passkey-panel {
+  margin-bottom: 1rem;
+}
+
+.passkey-panel h2 {
+  margin: 0;
+  font-size: 1.15rem;
+}
+
+.status {
+  min-height: 1.5rem;
+  margin: 0;
+  color: var(--muted);
+}
+
+.error-text {
+  color: var(--error);
+}
+
 label {
   display: grid;
   gap: 0.35rem;

@@ -33,6 +33,9 @@ func TestRuntimeUsesPostgresAuthStore(t *testing.T) {
 
 	result, err := runtime.ExchangeAPIToken(ctx, runtime.SeedAPIToken)
 	require.NoError(t, err)
+	passkeyLogin, err := runtime.BeginPasskeyLogin(ctx)
+	require.NoError(t, err)
+	assert.NotNil(t, passkeyLogin.Assertion)
 
 	recorder := httptest.NewRecorder()
 	req := httptest.NewRequest(http.MethodGet, "/protected", nil)
@@ -102,7 +105,6 @@ func newPostgresAuthStore(t *testing.T) *authpostgres.Store {
 	ctx := context.Background()
 	pool := newPostgresPool(t)
 	require.NoError(t, testkitpostgres.Migrate(ctx, pool))
-	require.NoError(t, authpostgres.Migrate(ctx, pool))
 	require.NoError(t, authpostgres.Migrate(ctx, pool))
 
 	store, err := authpostgres.NewStore(pool)

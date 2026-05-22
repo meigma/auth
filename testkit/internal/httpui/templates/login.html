@@ -7,6 +7,13 @@
   <p class="error" role="alert">{{.Error}}</p>
 {{end}}
 
+<section class="paste-form auth-form passkey-panel" data-passkey-login-panel>
+  <input type="hidden" name="csrf_token" value="{{.CSRFToken}}">
+  <h2>Passkey</h2>
+  <button type="button" data-passkey-login>Sign in with passkey</button>
+  <p class="status" data-passkey-status aria-live="polite"></p>
+</section>
+
 <form class="paste-form auth-form" method="post" action="/auth/token">
   <input type="hidden" name="csrf_token" value="{{.CSRFToken}}">
   <label>
@@ -24,4 +31,5 @@
   </label>
   <button type="submit">Exchange OIDC JWT</button>
 </form>
+<script type="module" src="/static/passkeys.js"></script>
 {{end}}

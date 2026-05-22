@@ -14,6 +14,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/go-webauthn/webauthn/protocol"
+	"github.com/go-webauthn/webauthn/webauthn"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
@@ -22,7 +24,11 @@ import (
 	"github.com/lestrrat-go/jwx/v3/jwt"
 
 	"github.com/meigma/authkit"
+	"github.com/meigma/authkit/accessjwt"
+	"github.com/meigma/authkit/exchange"
 	"github.com/meigma/authkit/oidc"
+	"github.com/meigma/authkit/passkey"
+	passkeysession "github.com/meigma/authkit/passkey/session"
 	authmemory "github.com/meigma/authkit/store/memory"
 	"github.com/meigma/authkit/testkit/internal/authflow"
 	"github.com/meigma/authkit/testkit/internal/paste"
@@ -68,6 +74,7 @@ func TestServerRendersPublicPages(t *testing.T) {
 	loginRecorder := httptest.NewRecorder()
 	server.ServeHTTP(loginRecorder, httptest.NewRequest(http.MethodGet, "/login", nil))
 	assert.Contains(t, loginRecorder.Body.String(), `name="csrf_token"`)
+	assert.Contains(t, loginRecorder.Body.String(), `data-passkey-login`)
 	assert.NotEmpty(t, findCookie(t, loginRecorder, csrfCookieName).Value)
 }
 
@@ -81,6 +88,10 @@ func TestServerRequiresAuthenticationForPasteCreation(t *testing.T) {
 		{
 			name: "new paste form",
 			req:  httptest.NewRequest(http.MethodGet, "/new", nil),
+		},
+		{
+			name: "passkey registration page",
+			req:  httptest.NewRequest(http.MethodGet, "/passkeys", nil),
 		},
 		{
 			name: "create paste",
@@ -132,6 +143,315 @@ func TestServerRequiresAuthenticationForPasteCreation(t *testing.T) {
 
 			assert.Equal(t, http.StatusSeeOther, recorder.Code)
 			assert.Equal(t, authflow.LoginPath, recorder.Header().Get("Location"))
+		})
+	}
+}
+
+func TestServerPasskeyRegistrationBeginRequiresAuthenticationAndCSRF(t *testing.T) {
+	server := newTestServer(t, testPasteID)
+	csrfCookie := csrfFromLogin(t, server)
+
+	unauthenticatedReq := newPostJSONRequest(t, "/auth/passkey/register/begin", `{}`)
+	unauthenticatedReq.Header.Set(csrfHeaderName, csrfCookie.Value)
+	unauthenticatedReq.AddCookie(csrfCookie)
+	unauthenticatedRecorder := httptest.NewRecorder()
+	server.ServeHTTP(unauthenticatedRecorder, unauthenticatedReq)
+	assert.Equal(t, http.StatusSeeOther, unauthenticatedRecorder.Code)
+	assert.Equal(t, authflow.LoginPath, unauthenticatedRecorder.Header().Get("Location"))
+
+	browser := exchangeAccessCookie(t, server)
+	missingCSRFReq := newPostJSONRequest(t, "/auth/passkey/register/begin", `{}`)
+	missingCSRFReq.AddCookie(browser.access)
+	missingCSRFRecorder := httptest.NewRecorder()
+	server.ServeHTTP(missingCSRFRecorder, missingCSRFReq)
+	assert.Equal(t, http.StatusForbidden, missingCSRFRecorder.Code)
+
+	beginReq := newPostJSONRequest(t, "/auth/passkey/register/begin", `{}`)
+	beginReq.Header.Set(csrfHeaderName, browser.csrf.Value)
+	beginReq.AddCookie(browser.access)
+	beginReq.AddCookie(browser.csrf)
+	beginRecorder := httptest.NewRecorder()
+	server.ServeHTTP(beginRecorder, beginReq)
+	require.Equal(t, http.StatusOK, beginRecorder.Code)
+	assert.True(t, strings.HasPrefix(beginRecorder.Header().Get(contentTypeHeader), "application/json"))
+	assert.Contains(t, beginRecorder.Body.String(), `"ceremony_id"`)
+	assert.Contains(t, beginRecorder.Body.String(), `"options"`)
+}
+
+func TestServerPasskeyLoginBeginRequiresCSRF(t *testing.T) {
+	server := newTestServer(t, testPasteID)
+	csrfCookie := csrfFromLogin(t, server)
+
+	missingCSRFReq := newPostJSONRequest(t, "/auth/passkey/login/begin", `{}`)
+	missingCSRFRecorder := httptest.NewRecorder()
+	server.ServeHTTP(missingCSRFRecorder, missingCSRFReq)
+	assert.Equal(t, http.StatusForbidden, missingCSRFRecorder.Code)
+
+	beginReq := newPostJSONRequest(t, "/auth/passkey/login/begin", `{}`)
+	beginReq.Header.Set(csrfHeaderName, csrfCookie.Value)
+	beginReq.AddCookie(csrfCookie)
+	beginRecorder := httptest.NewRecorder()
+	server.ServeHTTP(beginRecorder, beginReq)
+	require.Equal(t, http.StatusOK, beginRecorder.Code)
+	assert.True(t, strings.HasPrefix(beginRecorder.Header().Get(contentTypeHeader), "application/json"))
+	assert.Contains(t, beginRecorder.Body.String(), `"ceremony_id"`)
+	assert.Contains(t, beginRecorder.Body.String(), `"options"`)
+}
+
+func TestServerPasskeyBeginLimitsCSRFFormBody(t *testing.T) {
+	server := newTestServer(t, testPasteID)
+	browser := exchangeAccessCookie(t, server)
+	loginCSRF := csrfFromLogin(t, server)
+
+	tests := []struct {
+		name    string
+		path    string
+		cookies []*http.Cookie
+	}{
+		{
+			name:    "registration begin",
+			path:    "/auth/passkey/register/begin",
+			cookies: []*http.Cookie{browser.access, browser.csrf},
+		},
+		{
+			name:    "login begin",
+			path:    "/auth/passkey/login/begin",
+			cookies: []*http.Cookie{loginCSRF},
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			body := url.Values{
+				csrfFieldName: {strings.Repeat("a", passkeyJSONMaxBytes*2)},
+			}.Encode()
+			reader := newCountingReader(body)
+			req := httptest.NewRequest(http.MethodPost, tt.path, reader)
+			req.Header.Set(contentTypeHeader, "application/x-www-form-urlencoded")
+			for _, cookie := range tt.cookies {
+				req.AddCookie(cookie)
+			}
+			recorder := httptest.NewRecorder()
+
+			server.ServeHTTP(recorder, req)
+
+			assert.Equal(t, http.StatusForbidden, recorder.Code)
+			assert.LessOrEqual(t, reader.bytesRead, passkeyJSONMaxBytes+1)
+		})
+	}
+}
+
+func TestServerPasskeyLoginFinishSetsAccessCookie(t *testing.T) {
+	auth := &fakeAuthRuntime{
+		finishPasskeyLoginResult: exchange.IdentityResult{
+			Principal: authkit.Principal{ID: "principal-1"},
+			AccessToken: accessjwt.IssuedToken{
+				Plaintext:   "access-token",
+				PrincipalID: "principal-1",
+				ExpiresAt:   fixedTime().Add(time.Hour),
+			},
+		},
+	}
+	server := newFakeAuthServer(t, auth)
+	csrfCookie := csrfFromLoginHandler(t, server)
+	ceremonyID, err := server.passkeySessions.PutLogin(context.Background(), passkeysession.Login{
+		SessionData: webauthn.SessionData{
+			Challenge: "login-challenge",
+			Expires:   time.Now().Add(time.Minute),
+		},
+	})
+	require.NoError(t, err)
+	req := newPostJSONRequest(
+		t,
+		"/auth/passkey/login/finish",
+		`{"ceremony_id":"`+ceremonyID+`","response":{"id":"credential"}}`,
+	)
+	req.Header.Set(csrfHeaderName, csrfCookie.Value)
+	req.AddCookie(csrfCookie)
+
+	recorder := httptest.NewRecorder()
+	server.ServeHTTP(recorder, req)
+
+	require.Equal(t, http.StatusOK, recorder.Code)
+	assert.JSONEq(t, `{"redirect":"/new"}`, recorder.Body.String())
+	assert.Equal(t, "access-token", findCookie(t, recorder, authflow.CookieName).Value)
+	require.Len(t, auth.finishPasskeyLoginRequests, 1)
+	assert.Equal(t, "login-challenge", auth.finishPasskeyLoginRequests[0].session.Challenge)
+	assert.JSONEq(t, `{"id":"credential"}`, string(auth.finishPasskeyLoginRequests[0].response))
+}
+
+func TestServerRejectsPasskeyLoginFinishCeremonyFailures(t *testing.T) {
+	tests := []struct {
+		name       string
+		prepare    func(*testing.T, *Server) string
+		body       func(string) string
+		wantStatus int
+	}{
+		{
+			name:       "missing ceremony ID",
+			body:       func(string) string { return `{"response":{"id":"credential"}}` },
+			wantStatus: http.StatusBadRequest,
+		},
+		{
+			name: "expired ceremony",
+			prepare: func(t *testing.T, server *Server) string {
+				t.Helper()
+				id, err := server.passkeySessions.PutLogin(context.Background(), passkeysession.Login{
+					SessionData: webauthn.SessionData{
+						Challenge: "expired-login",
+						Expires:   time.Now().Add(-time.Minute),
+					},
+				})
+				require.NoError(t, err)
+
+				return id
+			},
+			body:       finishPasskeyBody,
+			wantStatus: http.StatusUnauthorized,
+		},
+		{
+			name: "reused ceremony",
+			prepare: func(t *testing.T, server *Server) string {
+				t.Helper()
+				id, err := server.passkeySessions.PutLogin(context.Background(), passkeysession.Login{
+					SessionData: webauthn.SessionData{
+						Challenge: "reused-login",
+						Expires:   time.Now().Add(time.Minute),
+					},
+				})
+				require.NoError(t, err)
+				csrfCookie := csrfFromLoginHandler(t, server)
+				req := newPostJSONRequest(t, "/auth/passkey/login/finish", finishPasskeyBody(id))
+				req.Header.Set(csrfHeaderName, csrfCookie.Value)
+				req.AddCookie(csrfCookie)
+				recorder := httptest.NewRecorder()
+				server.ServeHTTP(recorder, req)
+				require.Equal(t, http.StatusOK, recorder.Code)
+
+				return id
+			},
+			body:       finishPasskeyBody,
+			wantStatus: http.StatusUnauthorized,
+		},
+		{
+			name: "malformed response",
+			prepare: func(t *testing.T, server *Server) string {
+				t.Helper()
+				id, err := server.passkeySessions.PutLogin(context.Background(), passkeysession.Login{
+					SessionData: webauthn.SessionData{
+						Challenge: "malformed-login",
+						Expires:   time.Now().Add(time.Minute),
+					},
+				})
+				require.NoError(t, err)
+
+				return id
+			},
+			body: func(id string) string {
+				return `{"ceremony_id":"` + id + `","response":`
+			},
+			wantStatus: http.StatusBadRequest,
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			auth := &fakeAuthRuntime{
+				finishPasskeyLoginResult: exchange.IdentityResult{
+					AccessToken: accessjwt.IssuedToken{
+						Plaintext:   "access-token",
+						PrincipalID: "principal-1",
+						ExpiresAt:   fixedTime().Add(time.Hour),
+					},
+				},
+			}
+			server := newFakeAuthServer(t, auth)
+			csrfCookie := csrfFromLoginHandler(t, server)
+			var ceremonyID string
+			if tt.prepare != nil {
+				ceremonyID = tt.prepare(t, server)
+			}
+			req := newPostJSONRequest(t, "/auth/passkey/login/finish", tt.body(ceremonyID))
+			req.Header.Set(csrfHeaderName, csrfCookie.Value)
+			req.AddCookie(csrfCookie)
+			recorder := httptest.NewRecorder()
+			server.ServeHTTP(recorder, req)
+
+			assert.Equal(t, tt.wantStatus, recorder.Code)
+		})
+	}
+}
+
+func TestServerRejectsPasskeyRegistrationFinishCeremonyFailures(t *testing.T) {
+	server := newTestServer(t, testPasteID)
+	browser := exchangeAccessCookie(t, server)
+	validSession := func(expires time.Time) string {
+		id, err := server.passkeySessions.PutRegistration(context.Background(), passkeysession.Registration{
+			SessionData: webauthn.SessionData{
+				Challenge: "registration-challenge",
+				Expires:   expires,
+			},
+			User: passkey.User{
+				RPID:        "localhost",
+				PrincipalID: server.auth.Principal.ID,
+				Handle:      []byte("handle"),
+				Name:        "testkit@example.test",
+				DisplayName: "Testkit author",
+			},
+		})
+		require.NoError(t, err)
+
+		return id
+	}
+
+	tests := []struct {
+		name       string
+		body       string
+		wantStatus int
+	}{
+		{
+			name:       "missing ceremony ID",
+			body:       `{"response":{"id":"credential"}}`,
+			wantStatus: http.StatusBadRequest,
+		},
+		{
+			name:       "expired ceremony",
+			body:       finishPasskeyBody(validSession(time.Now().Add(-time.Minute))),
+			wantStatus: http.StatusUnauthorized,
+		},
+		{
+			name: "reused ceremony",
+			body: func() string {
+				ceremonyID := validSession(time.Now().Add(time.Minute))
+				req := newPostJSONRequest(t, "/auth/passkey/register/finish", finishPasskeyBody(ceremonyID))
+				req.Header.Set(csrfHeaderName, browser.csrf.Value)
+				req.AddCookie(browser.access)
+				req.AddCookie(browser.csrf)
+				recorder := httptest.NewRecorder()
+				server.ServeHTTP(recorder, req)
+				require.Equal(t, http.StatusUnauthorized, recorder.Code)
+
+				return finishPasskeyBody(ceremonyID)
+			}(),
+			wantStatus: http.StatusUnauthorized,
+		},
+		{
+			name:       "malformed response",
+			body:       `{"ceremony_id":"` + validSession(time.Now().Add(time.Minute)) + `","response":`,
+			wantStatus: http.StatusBadRequest,
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			req := newPostJSONRequest(t, "/auth/passkey/register/finish", tt.body)
+			req.Header.Set(csrfHeaderName, browser.csrf.Value)
+			req.AddCookie(browser.access)
+			req.AddCookie(browser.csrf)
+			recorder := httptest.NewRecorder()
+			server.ServeHTTP(recorder, req)
+
+			assert.Equal(t, tt.wantStatus, recorder.Code)
 		})
 	}
 }
@@ -685,6 +1005,22 @@ func newTestServerWithAuth(
 	}
 }
 
+func newFakeAuthServer(t *testing.T, auth *fakeAuthRuntime) *Server {
+	t.Helper()
+
+	sequence := sequentialIDs(testPasteID)
+	service, err := paste.NewService(
+		testkitmemory.NewStore(),
+		paste.WithIDGenerator(sequence.next),
+		paste.WithClock(fixedTime),
+	)
+	require.NoError(t, err)
+	server, err := newServer(service, auth)
+	require.NoError(t, err)
+
+	return server
+}
+
 func newOIDCTestServer(t *testing.T, ids ...string) (*testServer, string) {
 	t.Helper()
 
@@ -798,6 +1134,12 @@ func principalByDisplayName(t *testing.T, server *testServer, displayName string
 func csrfFromLogin(t *testing.T, server *testServer) *http.Cookie {
 	t.Helper()
 
+	return csrfFromLoginHandler(t, server)
+}
+
+func csrfFromLoginHandler(t *testing.T, server http.Handler) *http.Cookie {
+	t.Helper()
+
 	recorder := httptest.NewRecorder()
 	server.ServeHTTP(recorder, httptest.NewRequest(http.MethodGet, "/login", nil))
 	require.Equal(t, http.StatusOK, recorder.Code)
@@ -831,6 +1173,35 @@ func newPostFormRequest(t *testing.T, path string, values url.Values) *http.Requ
 	return req
 }
 
+func newPostJSONRequest(t *testing.T, path string, body string) *http.Request {
+	t.Helper()
+
+	req := httptest.NewRequest(http.MethodPost, path, strings.NewReader(body))
+	req.Header.Set(contentTypeHeader, jsonContentType)
+
+	return req
+}
+
+type countingReader struct {
+	source    *strings.Reader
+	bytesRead int
+}
+
+func newCountingReader(value string) *countingReader {
+	return &countingReader{source: strings.NewReader(value)}
+}
+
+func (r *countingReader) Read(p []byte) (int, error) {
+	n, err := r.source.Read(p)
+	r.bytesRead += n
+
+	return n, err
+}
+
+func finishPasskeyBody(ceremonyID string) string {
+	return `{"ceremony_id":"` + ceremonyID + `","response":{"id":"credential"}}`
+}
+
 func newAuthorizedRequest(req *http.Request, authorization string) *http.Request {
 	req.Header.Set("Authorization", authorization)
 
@@ -845,6 +1216,106 @@ func newCookieRequest(req *http.Request, cookie *http.Cookie) *http.Request {
 
 func bearer(token string) string {
 	return "Bearer " + token
+}
+
+type fakeAuthRuntime struct {
+	beginPasskeyRegistrationResult    passkey.BeginRegistrationResult
+	beginPasskeyRegistrationRequests  []authkit.Principal
+	finishPasskeyRegistrationResult   passkey.FinishRegistrationResult
+	finishPasskeyRegistrationRequests []finishPasskeyRegistrationCall
+	beginPasskeyLoginResult           passkey.BeginLoginResult
+	beginPasskeyLoginRequests         int
+	finishPasskeyLoginResult          exchange.IdentityResult
+	finishPasskeyLoginRequests        []finishPasskeyLoginCall
+}
+
+type finishPasskeyRegistrationCall struct {
+	principal authkit.Principal
+	user      passkey.User
+	session   webauthn.SessionData
+	response  []byte
+}
+
+type finishPasskeyLoginCall struct {
+	session  webauthn.SessionData
+	response []byte
+}
+
+func (f *fakeAuthRuntime) ExchangeAPIToken(
+	context.Context,
+	string,
+) (exchange.APITokenResult, error) {
+	return exchange.APITokenResult{}, nil
+}
+
+func (f *fakeAuthRuntime) ExchangeOIDCToken(
+	context.Context,
+	string,
+) (exchange.IdentityResult, error) {
+	return exchange.IdentityResult{}, nil
+}
+
+func (f *fakeAuthRuntime) BeginPasskeyRegistration(
+	_ context.Context,
+	principal authkit.Principal,
+) (passkey.BeginRegistrationResult, error) {
+	f.beginPasskeyRegistrationRequests = append(f.beginPasskeyRegistrationRequests, principal)
+	if f.beginPasskeyRegistrationResult.Creation == nil {
+		f.beginPasskeyRegistrationResult.Creation = &protocol.CredentialCreation{}
+	}
+
+	return f.beginPasskeyRegistrationResult, nil
+}
+
+func (f *fakeAuthRuntime) FinishPasskeyRegistration(
+	_ context.Context,
+	principal authkit.Principal,
+	user passkey.User,
+	session webauthn.SessionData,
+	response []byte,
+) (passkey.FinishRegistrationResult, error) {
+	f.finishPasskeyRegistrationRequests = append(f.finishPasskeyRegistrationRequests, finishPasskeyRegistrationCall{
+		principal: principal,
+		user:      user,
+		session:   session,
+		response:  append([]byte(nil), response...),
+	})
+
+	return f.finishPasskeyRegistrationResult, nil
+}
+
+func (f *fakeAuthRuntime) BeginPasskeyLogin(context.Context) (passkey.BeginLoginResult, error) {
+	f.beginPasskeyLoginRequests++
+	if f.beginPasskeyLoginResult.Assertion == nil {
+		f.beginPasskeyLoginResult.Assertion = &protocol.CredentialAssertion{}
+	}
+
+	return f.beginPasskeyLoginResult, nil
+}
+
+func (f *fakeAuthRuntime) FinishPasskeyLogin(
+	_ context.Context,
+	session webauthn.SessionData,
+	response []byte,
+) (exchange.IdentityResult, error) {
+	f.finishPasskeyLoginRequests = append(f.finishPasskeyLoginRequests, finishPasskeyLoginCall{
+		session:  session,
+		response: append([]byte(nil), response...),
+	})
+
+	return f.finishPasskeyLoginResult, nil
+}
+
+func (f *fakeAuthRuntime) Authenticate(next http.Handler) http.Handler {
+	return next
+}
+
+func (f *fakeAuthRuntime) AuthorizeAuthenticated(
+	context.Context,
+	authkit.Authentication,
+	authkit.AuthorizationRequest,
+) (authkit.Authorization, error) {
+	return authkit.Authorization{}, nil
 }
 
 type idSequence struct {

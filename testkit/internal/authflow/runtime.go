@@ -9,6 +9,7 @@ import (
 	"net/http"
 	"time"
 
+	"github.com/go-webauthn/webauthn/webauthn"
 	"github.com/lestrrat-go/jwx/v3/jwa"
 	"github.com/lestrrat-go/jwx/v3/jwk"
 
@@ -19,6 +20,7 @@ import (
 	"github.com/meigma/authkit/exchange"
 	"github.com/meigma/authkit/httpauth"
 	"github.com/meigma/authkit/oidc"
+	"github.com/meigma/authkit/passkey"
 	"github.com/meigma/authkit/provisioning"
 )
 
@@ -47,15 +49,18 @@ const (
 	// PasteOwnerPrincipalIDFact identifies the authorization fact containing a paste owner principal ID.
 	PasteOwnerPrincipalIDFact authkit.FactKey = "paste.owner_principal_id"
 
-	accessJWTIssuer        = "https://testkit.local/authkit"
-	accessJWTAudience      = "testkit"
-	accessJWTKeyID         = "testkit-dev-access-key"
-	bootstrapPrincipalName = "Testkit author"
-	bootstrapAPITokenName  = "testkit bootstrap token"
-	rsaKeyBits             = 2048
-	accessCookiePath       = "/"
-	accessCookieMaxAge     = int(AccessTokenTTL / time.Second)
-	clearedAccessCookieAge = -1
+	defaultPasskeyRPID        = "localhost"
+	defaultPasskeyDisplayName = "authkit testkit"       // #nosec G101 -- passkey relying-party metadata, not credentials.
+	defaultPasskeyOrigin      = "http://localhost:8080" // #nosec G101 -- passkey relying-party metadata, not credentials.
+	accessJWTIssuer           = "https://testkit.local/authkit"
+	accessJWTAudience         = "testkit"
+	accessJWTKeyID            = "testkit-dev-access-key"
+	bootstrapPrincipalName    = "Testkit author"
+	bootstrapAPITokenName     = "testkit bootstrap token"
+	rsaKeyBits                = 2048
+	accessCookiePath          = "/"
+	accessCookieMaxAge        = int(AccessTokenTTL / time.Second)
+	clearedAccessCookieAge    = -1
 )
 
 // Store is the authkit storage surface testkit needs for token exchange.
@@ -68,6 +73,7 @@ type Store interface {
 	authkit.ProvisioningRuleLister
 	apikey.TokenStore
 	oidc.ProviderSource
+	passkey.Store
 }
 
 // Runtime contains the authkit components used by testkit HTTP handlers.
@@ -86,6 +92,9 @@ type Runtime struct {
 	// OIDCVerifier verifies externally issued OIDC JWT bearer tokens.
 	OIDCVerifier *oidc.Verifier
 
+	// Passkeys runs WebAuthn passkey ceremonies for registration and login.
+	Passkeys PasskeyService
+
 	// Principal is the bootstrap principal that owns the startup API token.
 	Principal authkit.Principal
 
@@ -96,9 +105,25 @@ type Runtime struct {
 	SeedAPITokenExpiresAt time.Time
 }
 
+// PasskeyService is the passkey ceremony surface used by testkit.
+type PasskeyService interface {
+	BeginRegistration(
+		ctx context.Context,
+		req passkey.BeginRegistrationRequest,
+	) (passkey.BeginRegistrationResult, error)
+	FinishRegistration(
+		ctx context.Context,
+		req passkey.FinishRegistrationRequest,
+	) (passkey.FinishRegistrationResult, error)
+	BeginLogin(ctx context.Context, req passkey.BeginLoginRequest) (passkey.BeginLoginResult, error)
+	FinishLogin(ctx context.Context, req passkey.FinishLoginRequest) (passkey.FinishLoginResult, error)
+}
+
 type options struct {
-	clock       func() time.Time
-	oidcOptions []oidc.Option
+	clock          func() time.Time
+	oidcOptions    []oidc.Option
+	passkeyConfig  passkey.Config
+	passkeyFactory func(Store, passkey.Config) (PasskeyService, error)
 }
 
 // Option configures Runtime construction.
@@ -120,6 +145,22 @@ func WithOIDCOptions(oidcOptions ...oidc.Option) Option {
 	}
 }
 
+// WithPasskeyConfig configures the WebAuthn relying party used by testkit passkeys.
+func WithPasskeyConfig(config passkey.Config) Option {
+	return func(opts *options) {
+		opts.passkeyConfig = clonePasskeyConfig(config)
+	}
+}
+
+// DefaultPasskeyConfig returns testkit's local-development passkey relying-party config.
+func DefaultPasskeyConfig() passkey.Config {
+	return passkey.Config{
+		RPID:          defaultPasskeyRPID,
+		RPDisplayName: defaultPasskeyDisplayName,
+		RPOrigins:     []string{defaultPasskeyOrigin},
+	}
+}
+
 // NewRuntime constructs the authkit exchange runtime for testkit.
 func NewRuntime(ctx context.Context, store Store, opts ...Option) (*Runtime, error) {
 	if err := ctx.Err(); err != nil {
@@ -129,16 +170,9 @@ func NewRuntime(ctx context.Context, store Store, opts ...Option) (*Runtime, err
 		return nil, errors.New("authflow: store is required")
 	}
 
-	cfg := options{
-		clock: time.Now,
-	}
-	for _, opt := range opts {
-		if opt != nil {
-			opt(&cfg)
-		}
-	}
-	if cfg.clock == nil {
-		cfg.clock = time.Now
+	cfg, err := runtimeOptions(opts)
+	if err != nil {
+		return nil, err
 	}
 
 	principal, err := bootstrapPrincipal(ctx, store)
@@ -166,6 +200,10 @@ func NewRuntime(ctx context.Context, store Store, opts ...Option) (*Runtime, err
 	oidcVerifier, err := oidc.NewVerifier(store, oidcOptions...)
 	if err != nil {
 		return nil, fmt.Errorf("authflow: create OIDC verifier: %w", err)
+	}
+	passkeys, err := cfg.passkeyFactory(store, cfg.passkeyConfig)
+	if err != nil {
+		return nil, fmt.Errorf("authflow: create passkey service: %w", err)
 	}
 	identityResolver, err := provisioning.NewResolver(provisioning.ResolverOptions{
 		Resolver:    store,
@@ -210,10 +248,34 @@ func NewRuntime(ctx context.Context, store Store, opts ...Option) (*Runtime, err
 		Exchanger:             exchanger,
 		IdentityExchanger:     identityExchanger,
 		OIDCVerifier:          oidcVerifier,
+		Passkeys:              passkeys,
 		Principal:             principal,
 		SeedAPIToken:          seedToken.Plaintext,
 		SeedAPITokenExpiresAt: seedToken.ExpiresAt,
 	}, nil
+}
+
+func runtimeOptions(opts []Option) (options, error) {
+	cfg := options{
+		clock:         time.Now,
+		passkeyConfig: DefaultPasskeyConfig(),
+		passkeyFactory: func(store Store, config passkey.Config) (PasskeyService, error) {
+			return passkey.NewService(store, config)
+		},
+	}
+	for _, opt := range opts {
+		if opt != nil {
+			opt(&cfg)
+		}
+	}
+	if cfg.clock == nil {
+		cfg.clock = time.Now
+	}
+	if cfg.passkeyFactory == nil {
+		return options{}, errors.New("authflow: passkey factory is required")
+	}
+
+	return cfg, nil
 }
 
 // ExchangeAPIToken exchanges plaintext for an authkit access JWT.
@@ -246,6 +308,74 @@ func (r *Runtime) ExchangeOIDCToken(
 
 	return r.IdentityExchanger.Exchange(ctx, exchange.IdentityRequest{
 		Identity: identity,
+	})
+}
+
+// BeginPasskeyRegistration starts passkey registration for an authenticated principal.
+func (r *Runtime) BeginPasskeyRegistration(
+	ctx context.Context,
+	principal authkit.Principal,
+) (passkey.BeginRegistrationResult, error) {
+	if r == nil || r.Passkeys == nil {
+		return passkey.BeginRegistrationResult{}, errors.New("authflow: runtime passkey service is required")
+	}
+
+	return r.Passkeys.BeginRegistration(ctx, passkey.BeginRegistrationRequest{
+		PrincipalID: principal.ID,
+		Name:        passkeyName(principal),
+		DisplayName: passkeyDisplayName(principal),
+	})
+}
+
+// FinishPasskeyRegistration finishes passkey registration for an authenticated principal.
+func (r *Runtime) FinishPasskeyRegistration(
+	ctx context.Context,
+	principal authkit.Principal,
+	user passkey.User,
+	session webauthn.SessionData,
+	response []byte,
+) (passkey.FinishRegistrationResult, error) {
+	if r == nil || r.Passkeys == nil {
+		return passkey.FinishRegistrationResult{}, errors.New("authflow: runtime passkey service is required")
+	}
+
+	return r.Passkeys.FinishRegistration(ctx, passkey.FinishRegistrationRequest{
+		PrincipalID: principal.ID,
+		User:        user,
+		SessionData: session,
+		Response:    response,
+	})
+}
+
+// BeginPasskeyLogin starts discoverable passkey login.
+func (r *Runtime) BeginPasskeyLogin(ctx context.Context) (passkey.BeginLoginResult, error) {
+	if r == nil || r.Passkeys == nil {
+		return passkey.BeginLoginResult{}, errors.New("authflow: runtime passkey service is required")
+	}
+
+	return r.Passkeys.BeginLogin(ctx, passkey.BeginLoginRequest{})
+}
+
+// FinishPasskeyLogin finishes passkey login and exchanges the verified identity for an access JWT.
+func (r *Runtime) FinishPasskeyLogin(
+	ctx context.Context,
+	session webauthn.SessionData,
+	response []byte,
+) (exchange.IdentityResult, error) {
+	if r == nil || r.Passkeys == nil || r.IdentityExchanger == nil {
+		return exchange.IdentityResult{}, errors.New("authflow: runtime passkey exchange is required")
+	}
+
+	login, err := r.Passkeys.FinishLogin(ctx, passkey.FinishLoginRequest{
+		SessionData: session,
+		Response:    response,
+	})
+	if err != nil {
+		return exchange.IdentityResult{}, err
+	}
+
+	return r.IdentityExchanger.Exchange(ctx, exchange.IdentityRequest{
+		Identity: login.Identity,
 	})
 }
 
@@ -358,6 +488,41 @@ func cloneOIDCOptions(options []oidc.Option) []oidc.Option {
 	copy(cloned, options)
 
 	return cloned
+}
+
+func clonePasskeyConfig(config passkey.Config) passkey.Config {
+	return passkey.Config{
+		RPID:                config.RPID,
+		RPDisplayName:       config.RPDisplayName,
+		RPOrigins:           append([]string(nil), config.RPOrigins...),
+		RegistrationTimeout: config.RegistrationTimeout,
+		LoginTimeout:        config.LoginTimeout,
+	}
+}
+
+func passkeyName(principal authkit.Principal) string {
+	if email := principalStringAttribute(principal, "email"); email != "" {
+		return email
+	}
+	if principal.DisplayName != "" {
+		return principal.DisplayName
+	}
+
+	return principal.ID
+}
+
+func passkeyDisplayName(principal authkit.Principal) string {
+	if principal.DisplayName != "" {
+		return principal.DisplayName
+	}
+
+	return passkeyName(principal)
+}
+
+func principalStringAttribute(principal authkit.Principal, name string) string {
+	value, _ := principal.Attributes[name].(string)
+
+	return value
 }
 
 func newAccessJWTIssuerAndVerifier(

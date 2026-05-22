@@ -14,7 +14,7 @@ const (
 	timeFormat     = "2006-01-02 15:04 UTC"
 )
 
-//go:embed templates/*.html static/*.css
+//go:embed templates/*.html static/*
 var content embed.FS
 
 type templateSet struct {
@@ -22,13 +22,14 @@ type templateSet struct {
 }
 
 func newTemplateSet() (*templateSet, error) {
-	pageFiles := map[string]string{
-		pageEdit:  "templates/edit.html",
-		pageError: "templates/error.html",
-		pageIndex: "templates/index.html",
-		pageLogin: "templates/login.html",
-		pageNew:   "templates/new.html",
-		pagePaste: "templates/paste.html",
+	pageFiles := map[string]string{ // #nosec G101 -- template paths are not credentials.
+		pageEdit:     "templates/edit.html",
+		pageError:    "templates/error.html",
+		pageIndex:    "templates/index.html",
+		pageLogin:    "templates/login.html",
+		pageNew:      "templates/new.html",
+		pagePaste:    "templates/paste.html",
+		pagePasskeys: "templates/passkeys.html",
 	}
 	pages := make(map[string]*template.Template, len(pageFiles))
 	funcs := template.FuncMap{

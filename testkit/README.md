@@ -3,10 +3,11 @@
 `testkit` is a small pastebin-style web app used to exercise authkit in realistic application code.
 
 The current slice uses authkit exchange paths for paste creation. Reading pastes
-remains public; creating pastes requires exchanging the startup API token or a
-trusted OIDC JWT for a short-lived authkit access JWT carried in a temporary app
-cookie. Editing and deleting pastes requires the same access JWT and is limited
-to the principal that created the paste.
+remains public; creating pastes requires exchanging the startup API token, a
+trusted OIDC JWT, or a verified passkey identity for a short-lived authkit
+access JWT carried in a temporary app cookie. Editing and deleting pastes
+requires the same access JWT and is limited to the principal that created the
+paste.
 
 ## Run
 
@@ -29,9 +30,35 @@ testkit seed API token: ak_...
 Use that token on `/login`. The token is shown only at startup and expires after
 24 hours.
 
+After signing in, open `/passkeys` to attach a passkey to the current testkit
+principal. Future visits to `/login` can use the passkey button instead of
+pasting the startup token.
+
 The OIDC JWT exchange form is present for validation, but the standalone CLI
 does not start a browser login flow. It accepts pasted JWTs from a trusted
 provider when OIDC environment variables are configured.
+
+## Passkey login
+
+Passkeys default to a local relying party:
+
+- RP display name: `authkit testkit`
+- RP ID: `localhost`
+- RP origin: derived from `TESTKIT_ADDR`, normally `http://localhost:8080`
+
+Override the local defaults when running behind a different host or origin:
+
+```bash
+TESTKIT_PASSKEY_RP_ID='testkit.example' \
+TESTKIT_PASSKEY_RP_ORIGINS='https://testkit.example' \
+TESTKIT_PASSKEY_RP_DISPLAY_NAME='Custom testkit' \
+go run ./testkit/cmd/testkit
+```
+
+Registration is an authenticated attachment flow: sign in first, visit
+`/passkeys`, and register the browser authenticator. Login uses a discoverable
+passkey, exchanges the verified authkit passkey identity, sets the same
+`authkit_testkit_access` cookie, and redirects to `/new`.
 
 ## OIDC JWT exchange
 
@@ -74,9 +101,14 @@ Without `TESTKIT_DATABASE_URL`, both paste data and authkit state are in memory.
 ## Routes
 
 - `GET /` lists recent pastes.
-- `GET /login` renders API-token and OIDC JWT exchange forms.
+- `GET /login` renders passkey, API-token, and OIDC JWT exchange controls.
 - `POST /auth/token` exchanges an API token and sets the temporary access cookie.
 - `POST /auth/oidc-token` exchanges a trusted OIDC JWT and sets the temporary access cookie.
+- `GET /passkeys` renders the authenticated passkey registration page.
+- `POST /auth/passkey/register/begin` starts authenticated passkey registration.
+- `POST /auth/passkey/register/finish` verifies and stores the passkey credential.
+- `POST /auth/passkey/login/begin` starts public discoverable passkey login.
+- `POST /auth/passkey/login/finish` verifies passkey login, exchanges the identity, and sets the temporary access cookie.
 - `POST /logout` clears the temporary access cookie.
 - `GET /new` renders the create form for authenticated browsers.
 - `POST /pastes` creates a paste for authenticated browsers and redirects to its page.
