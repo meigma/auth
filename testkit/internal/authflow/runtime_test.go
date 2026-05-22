@@ -10,6 +10,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/go-webauthn/webauthn/protocol"
+	"github.com/go-webauthn/webauthn/webauthn"
 	"github.com/lestrrat-go/jwx/v3/jwa"
 	"github.com/lestrrat-go/jwx/v3/jwk"
 	"github.com/lestrrat-go/jwx/v3/jwt"
@@ -19,6 +21,7 @@ import (
 	"github.com/meigma/authkit"
 	"github.com/meigma/authkit/httpauth"
 	"github.com/meigma/authkit/oidc"
+	"github.com/meigma/authkit/passkey"
 	"github.com/meigma/authkit/store/memory"
 )
 
@@ -208,6 +211,84 @@ func TestRuntimeExchangesOIDCTokenForAccessJWT(t *testing.T) {
 	assert.Equal(t, http.StatusNoContent, recorder.Code)
 }
 
+func TestRuntimeConstructsPasskeyService(t *testing.T) {
+	runtime := newTestRuntime(t)
+
+	result, err := runtime.BeginPasskeyLogin(context.Background())
+	require.NoError(t, err)
+
+	assert.NotNil(t, runtime.Passkeys)
+	assert.NotNil(t, result.Assertion)
+	assert.NotEmpty(t, result.SessionData.Challenge)
+}
+
+func TestRuntimeBeginsPasskeyRegistrationForPrincipal(t *testing.T) {
+	ctx := context.Background()
+	service := &fakePasskeyService{
+		beginRegistrationResult: passkey.BeginRegistrationResult{
+			Creation:    &protocol.CredentialCreation{},
+			SessionData: webauthn.SessionData{Challenge: "registration-challenge"},
+			User: passkey.User{
+				RPID:        "localhost",
+				PrincipalID: "principal-1",
+				Handle:      []byte("handle"),
+			},
+		},
+	}
+	runtime, err := NewRuntime(ctx, memory.NewStore(), WithClock(fixedTime), withFakePasskeyService(service))
+	require.NoError(t, err)
+	principal := authkit.Principal{
+		ID:          "principal-1",
+		DisplayName: "Ada Lovelace",
+		Attributes: map[string]any{
+			"email": "ada@example.test",
+		},
+	}
+
+	result, err := runtime.BeginPasskeyRegistration(ctx, principal)
+	require.NoError(t, err)
+
+	assert.Equal(t, "registration-challenge", result.SessionData.Challenge)
+	require.Len(t, service.beginRegistrationRequests, 1)
+	assert.Equal(t, passkey.BeginRegistrationRequest{
+		PrincipalID: "principal-1",
+		Name:        "ada@example.test",
+		DisplayName: "Ada Lovelace",
+	}, service.beginRegistrationRequests[0])
+}
+
+func TestRuntimeFinishesPasskeyLoginThroughIdentityExchange(t *testing.T) {
+	ctx := context.Background()
+	store := memory.NewStore()
+	identity := authkit.Identity{
+		Provider: "passkey:localhost",
+		Subject:  "user-handle",
+	}
+	service := &fakePasskeyService{
+		finishLoginResult: passkey.FinishLoginResult{
+			Identity: identity,
+		},
+	}
+	runtime, err := NewRuntime(ctx, store, WithClock(fixedTime), withFakePasskeyService(service))
+	require.NoError(t, err)
+	_, err = store.LinkIdentity(ctx, authkit.LinkIdentityRequest{
+		Provider:    identity.Provider,
+		Subject:     identity.Subject,
+		PrincipalID: runtime.Principal.ID,
+	})
+	require.NoError(t, err)
+	session := webauthn.SessionData{Challenge: "login-challenge"}
+
+	result, err := runtime.FinishPasskeyLogin(ctx, session, []byte(`{"id":"credential"}`))
+	require.NoError(t, err)
+
+	assert.Equal(t, runtime.Principal.ID, result.Principal.ID)
+	assert.Equal(t, runtime.Principal.ID, result.AccessToken.PrincipalID)
+	require.Len(t, service.finishLoginRequests, 1)
+	assert.Equal(t, session, service.finishLoginRequests[0].SessionData)
+	assert.JSONEq(t, `{"id":"credential"}`, string(service.finishLoginRequests[0].Response))
+}
+
 func TestRuntimeRejectsDirectOIDCTokenAsProtectedBearer(t *testing.T) {
 	ctx := context.Background()
 	store := memory.NewStore()
@@ -287,6 +368,61 @@ func pasteResource() authkit.Resource {
 
 func fixedTime() time.Time {
 	return time.Date(2026, time.May, 14, 10, 0, 0, 0, time.UTC)
+}
+
+func withFakePasskeyService(service *fakePasskeyService) Option {
+	return func(opts *options) {
+		opts.passkeyFactory = func(Store, passkey.Config) (PasskeyService, error) {
+			return service, nil
+		}
+	}
+}
+
+type fakePasskeyService struct {
+	beginRegistrationResult    passkey.BeginRegistrationResult
+	beginRegistrationRequests  []passkey.BeginRegistrationRequest
+	finishRegistrationResult   passkey.FinishRegistrationResult
+	finishRegistrationRequests []passkey.FinishRegistrationRequest
+	beginLoginResult           passkey.BeginLoginResult
+	beginLoginRequests         []passkey.BeginLoginRequest
+	finishLoginResult          passkey.FinishLoginResult
+	finishLoginRequests        []passkey.FinishLoginRequest
+}
+
+func (f *fakePasskeyService) BeginRegistration(
+	_ context.Context,
+	req passkey.BeginRegistrationRequest,
+) (passkey.BeginRegistrationResult, error) {
+	f.beginRegistrationRequests = append(f.beginRegistrationRequests, req)
+
+	return f.beginRegistrationResult, nil
+}
+
+func (f *fakePasskeyService) FinishRegistration(
+	_ context.Context,
+	req passkey.FinishRegistrationRequest,
+) (passkey.FinishRegistrationResult, error) {
+	f.finishRegistrationRequests = append(f.finishRegistrationRequests, req)
+
+	return f.finishRegistrationResult, nil
+}
+
+func (f *fakePasskeyService) BeginLogin(
+	_ context.Context,
+	req passkey.BeginLoginRequest,
+) (passkey.BeginLoginResult, error) {
+	f.beginLoginRequests = append(f.beginLoginRequests, req)
+
+	return f.beginLoginResult, nil
+}
+
+func (f *fakePasskeyService) FinishLogin(
+	_ context.Context,
+	req passkey.FinishLoginRequest,
+) (passkey.FinishLoginResult, error) {
+	f.finishLoginRequests = append(f.finishLoginRequests, req)
+
+	return f.finishLoginResult, nil
 }
 
 const testAudience = "testkit"

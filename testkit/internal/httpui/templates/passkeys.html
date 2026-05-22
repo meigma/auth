@@ -1,0 +1,17 @@
+{{define "page"}}
+<section class="page-heading">
+  <h1>Passkeys</h1>
+</section>
+
+{{if .Error}}
+  <p class="error" role="alert">{{.Error}}</p>
+{{end}}
+
+<section class="paste-form auth-form passkey-panel" data-passkey-registration-panel>
+  <input type="hidden" name="csrf_token" value="{{.CSRFToken}}">
+  <h2>Register a passkey</h2>
+  <button type="button" data-passkey-register>Register passkey</button>
+  <p class="status" data-passkey-status aria-live="polite"></p>
+</section>
+<script type="module" src="/static/passkeys.js"></script>
+{{end}}

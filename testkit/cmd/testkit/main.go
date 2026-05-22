@@ -60,7 +60,15 @@ func run(ctx context.Context, out io.Writer) error {
 	if err != nil {
 		return err
 	}
-	authRuntime, err := authflow.NewRuntime(ctx, stores.auth)
+	passkeyConfig, err := passkeyConfigFromEnv(addr, os.Getenv)
+	if err != nil {
+		return err
+	}
+	authRuntime, err := authflow.NewRuntime(
+		ctx,
+		stores.auth,
+		authflow.WithPasskeyConfig(passkeyConfig),
+	)
 	if err != nil {
 		return err
 	}

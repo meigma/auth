@@ -12,6 +12,7 @@ import (
 const (
 	csrfCookieName = "testkit_csrf"
 	csrfFieldName  = "csrf_token"
+	csrfHeaderName = "X-Csrf-Token"
 	csrfTokenBytes = 32
 )
 
@@ -50,11 +51,14 @@ func (csrfProtector) validate(req *http.Request) error {
 		return errInvalidCSRFToken
 	}
 
-	formToken := req.PostFormValue(csrfFieldName)
-	if formToken == "" {
+	token := req.Header.Get(csrfHeaderName)
+	if token == "" {
+		token = req.PostFormValue(csrfFieldName)
+	}
+	if token == "" {
 		return errInvalidCSRFToken
 	}
-	if subtle.ConstantTimeCompare([]byte(cookie.Value), []byte(formToken)) != 1 {
+	if subtle.ConstantTimeCompare([]byte(cookie.Value), []byte(token)) != 1 {
 		return errInvalidCSRFToken
 	}
 

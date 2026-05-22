@@ -1,11 +1,18 @@
 package httpui
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"io/fs"
 	"net/http"
 
+	"github.com/go-webauthn/webauthn/webauthn"
+
+	"github.com/meigma/authkit"
+	"github.com/meigma/authkit/exchange"
+	"github.com/meigma/authkit/passkey"
+	passkeysession "github.com/meigma/authkit/passkey/session"
 	"github.com/meigma/authkit/testkit/internal/authflow"
 	"github.com/meigma/authkit/testkit/internal/paste"
 )
@@ -17,15 +24,49 @@ const (
 
 // Server serves the testkit pastebin UI.
 type Server struct {
-	handler   http.Handler
-	auth      *authflow.Runtime
-	csrf      csrfProtector
-	pastes    *paste.Service
-	templates *templateSet
+	handler         http.Handler
+	auth            authRuntime
+	csrf            csrfProtector
+	passkeySessions passkeysession.Store
+	pastes          *paste.Service
+	templates       *templateSet
+}
+
+type authRuntime interface {
+	ExchangeAPIToken(ctx context.Context, plaintext string) (exchange.APITokenResult, error)
+	ExchangeOIDCToken(ctx context.Context, plaintext string) (exchange.IdentityResult, error)
+	BeginPasskeyRegistration(ctx context.Context, principal authkit.Principal) (passkey.BeginRegistrationResult, error)
+	FinishPasskeyRegistration(
+		ctx context.Context,
+		principal authkit.Principal,
+		user passkey.User,
+		session webauthn.SessionData,
+		response []byte,
+	) (passkey.FinishRegistrationResult, error)
+	BeginPasskeyLogin(ctx context.Context) (passkey.BeginLoginResult, error)
+	FinishPasskeyLogin(
+		ctx context.Context,
+		session webauthn.SessionData,
+		response []byte,
+	) (exchange.IdentityResult, error)
+	Authenticate(next http.Handler) http.Handler
+	AuthorizeAuthenticated(
+		ctx context.Context,
+		authentication authkit.Authentication,
+		authorizationRequest authkit.AuthorizationRequest,
+	) (authkit.Authorization, error)
 }
 
 // NewServer constructs a testkit HTTP UI server.
 func NewServer(pastes *paste.Service, auth *authflow.Runtime) (*Server, error) {
+	if auth == nil {
+		return nil, errors.New("httpui: auth runtime is required")
+	}
+
+	return newServer(pastes, auth)
+}
+
+func newServer(pastes *paste.Service, auth authRuntime) (*Server, error) {
 	if pastes == nil {
 		return nil, errors.New("httpui: paste service is required")
 	}
@@ -44,10 +85,11 @@ func NewServer(pastes *paste.Service, auth *authflow.Runtime) (*Server, error) {
 	}
 
 	server := &Server{
-		auth:      auth,
-		csrf:      newCSRFProtector(),
-		pastes:    pastes,
-		templates: templates,
+		auth:            auth,
+		csrf:            newCSRFProtector(),
+		passkeySessions: passkeysession.NewMemoryStore(),
+		pastes:          pastes,
+		templates:       templates,
 	}
 	mux := http.NewServeMux()
 	mux.Handle("GET "+staticURL, http.StripPrefix(staticURL, http.FileServer(http.FS(staticFiles))))
@@ -55,6 +97,17 @@ func NewServer(pastes *paste.Service, auth *authflow.Runtime) (*Server, error) {
 	mux.HandleFunc("GET /login", server.handleLogin)
 	mux.HandleFunc("POST /auth/token", server.handleExchangeAPIToken)
 	mux.HandleFunc("POST /auth/oidc-token", server.handleExchangeOIDCToken)
+	mux.Handle("GET /passkeys", server.withAccessCookie(auth.Authenticate(http.HandlerFunc(server.handlePasskeys))))
+	mux.Handle(
+		"POST /auth/passkey/register/begin",
+		server.withAccessCookie(auth.Authenticate(http.HandlerFunc(server.handleBeginPasskeyRegistration))),
+	)
+	mux.Handle(
+		"POST /auth/passkey/register/finish",
+		server.withAccessCookie(auth.Authenticate(http.HandlerFunc(server.handleFinishPasskeyRegistration))),
+	)
+	mux.HandleFunc("POST /auth/passkey/login/begin", server.handleBeginPasskeyLogin)
+	mux.HandleFunc("POST /auth/passkey/login/finish", server.handleFinishPasskeyLogin)
 	mux.HandleFunc("POST /logout", server.handleLogout)
 	mux.Handle("GET /new", server.withAccessCookie(auth.Authenticate(http.HandlerFunc(server.handleNew))))
 	mux.Handle("POST /pastes", server.withAccessCookie(auth.Authenticate(http.HandlerFunc(server.handleCreate))))

@@ -131,6 +131,88 @@ func TestOIDCProviderFromEnv(t *testing.T) {
 	}
 }
 
+func TestPasskeyConfigFromEnv(t *testing.T) {
+	tests := []struct {
+		name      string
+		addr      string
+		env       map[string]string
+		assertion func(*testing.T, error)
+		wantRPID  string
+		wantName  string
+		wantURLs  []string
+	}{
+		{
+			name:     "default local config",
+			addr:     defaultAddr,
+			env:      map[string]string{},
+			wantRPID: "localhost",
+			wantName: "authkit testkit",
+			wantURLs: []string{"http://localhost:8080"},
+		},
+		{
+			name:     "derives origin from port-only bind address",
+			addr:     ":8090",
+			env:      map[string]string{},
+			wantRPID: "localhost",
+			wantName: "authkit testkit",
+			wantURLs: []string{"http://localhost:8090"},
+		},
+		{
+			name:     "derives origin from explicit host",
+			addr:     "127.0.0.1:9090",
+			env:      map[string]string{},
+			wantRPID: "localhost",
+			wantName: "authkit testkit",
+			wantURLs: []string{"http://127.0.0.1:9090"},
+		},
+		{
+			name:     "maps wildcard host to localhost",
+			addr:     "0.0.0.0:9090",
+			env:      map[string]string{},
+			wantRPID: "localhost",
+			wantName: "authkit testkit",
+			wantURLs: []string{"http://localhost:9090"},
+		},
+		{
+			name: "accepts relying-party overrides",
+			addr: defaultAddr,
+			env: map[string]string{
+				passkeyRPIDEnv:      "testkit.example",
+				passkeyRPDisplayEnv: "Custom testkit",
+				passkeyRPOriginsEnv: "https://testkit.example, https://admin.testkit.example",
+			},
+			wantRPID: "testkit.example",
+			wantName: "Custom testkit",
+			wantURLs: []string{"https://testkit.example", "https://admin.testkit.example"},
+		},
+		{
+			name: "rejects malformed bind address without origin override",
+			addr: "localhost",
+			env:  map[string]string{},
+			assertion: func(t *testing.T, err error) {
+				t.Helper()
+				require.Error(t, err)
+				require.ErrorContains(t, err, passkeyRPOriginsEnv)
+			},
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			config, err := passkeyConfigFromEnv(tt.addr, mapGetenv(tt.env))
+			if tt.assertion != nil {
+				tt.assertion(t, err)
+
+				return
+			}
+			require.NoError(t, err)
+			assert.Equal(t, tt.wantRPID, config.RPID)
+			assert.Equal(t, tt.wantName, config.RPDisplayName)
+			assert.Equal(t, tt.wantURLs, config.RPOrigins)
+		})
+	}
+}
+
 func TestNewStoresTrustsConfiguredOIDCProvider(t *testing.T) {
 	ctx := context.Background()
 	issuer := newTestIssuer(t)

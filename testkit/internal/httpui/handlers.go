@@ -26,6 +26,7 @@ const (
 	pageLogin         = "login"
 	pageNew           = "new"
 	pagePaste         = "paste"
+	pagePasskeys      = "passkeys"
 	pasteIDPathValue  = "id"
 )
 
@@ -395,7 +396,6 @@ func (s *Server) withAccessCookie(next http.Handler) http.Handler {
 		}
 
 		authedReq := req.Clone(req.Context())
-		authedReq.Header = req.Header.Clone()
 		authedReq.Header.Set("Authorization", "Bearer "+cookie.Value)
 		next.ServeHTTP(w, authedReq)
 	})
