@@ -176,35 +176,44 @@ func (s *Store) validateInitialRolesLocked(roleIDs []string) error {
 	return nil
 }
 
-// provisioningRuleFromCreate converts a create request into a ProvisioningRule
-// with the condition normalized and the role-ID slice copied defensively.
+// provisioningRuleFromCreate converts a create request into a normalized
+// ProvisioningRule (condition normalized, role IDs deduplicated and copied).
 func provisioningRuleFromCreate(req authkit.CreateProvisioningRuleRequest) authkit.ProvisioningRule {
-	return authkit.ProvisioningRule{
+	return normalizeProvisioningRule(authkit.ProvisioningRule{
 		ID:            req.ID,
 		DisplayName:   req.DisplayName,
 		Provider:      req.Provider,
 		Condition:     provisioning.NormalizeCondition(req.Condition),
 		AssignRoleIDs: cloneStrings(req.AssignRoleIDs),
 		Enabled:       req.Enabled,
-	}
+	})
 }
 
-// provisioningRuleFromUpdate converts an update request into a ProvisioningRule
-// with the condition normalized and the role-ID slice copied defensively.
+// provisioningRuleFromUpdate converts an update request into a normalized
+// ProvisioningRule using the same normalization rules as
+// provisioningRuleFromCreate.
 func provisioningRuleFromUpdate(req authkit.UpdateProvisioningRuleRequest) authkit.ProvisioningRule {
-	return authkit.ProvisioningRule{
+	return normalizeProvisioningRule(authkit.ProvisioningRule{
 		ID:            req.ID,
 		DisplayName:   req.DisplayName,
 		Provider:      req.Provider,
 		Condition:     provisioning.NormalizeCondition(req.Condition),
 		AssignRoleIDs: cloneStrings(req.AssignRoleIDs),
 		Enabled:       req.Enabled,
-	}
+	})
+}
+
+// normalizeProvisioningRule deduplicates rule.AssignRoleIDs.
+func normalizeProvisioningRule(rule authkit.ProvisioningRule) authkit.ProvisioningRule {
+	rule.AssignRoleIDs = uniqueStrings(rule.AssignRoleIDs)
+
+	return rule
 }
 
 // assignInitialRoles adds every roleID in roleIDs to principalID's role set.
 // No-op when roleIDs is empty. Callers must hold s.mu.
 func assignInitialRoles(principalRoles map[string]map[string]struct{}, principalID string, roleIDs []string) {
+	roleIDs = uniqueStrings(roleIDs)
 	if len(roleIDs) == 0 {
 		return
 	}

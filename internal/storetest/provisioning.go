@@ -160,4 +160,46 @@ func runProvisioningRuleSuite(t *testing.T, newStore func(t *testing.T) Store) {
 			})
 		}
 	})
+
+	t.Run("provisioning rules deduplicate AssignRoleIDs on create", func(t *testing.T) {
+		store := newStore(t)
+		createRole(t, store, testRoleID)
+		trustProvider(t, store, providerFixture())
+		req := provisioningRuleRequest()
+		req.AssignRoleIDs = []string{testRoleID, testRoleID}
+
+		rule, err := store.CreateProvisioningRule(context.Background(), req)
+		require.NoError(t, err)
+		assert.Equal(t, []string{testRoleID}, rule.AssignRoleIDs)
+
+		found, err := store.FindProvisioningRule(context.Background(), testProvisioningRuleID)
+		require.NoError(t, err)
+		assert.Equal(t, []string{testRoleID}, found.AssignRoleIDs)
+	})
+
+	t.Run("provisioning rules deduplicate AssignRoleIDs on update", func(t *testing.T) {
+		store := newStore(t)
+		createRole(t, store, testRoleID)
+		createRole(t, store, "notes-writer")
+		trustProvider(t, store, providerFixture())
+		_, err := store.CreateProvisioningRule(context.Background(), provisioningRuleRequest())
+		require.NoError(t, err)
+
+		updated := authkit.UpdateProvisioningRuleRequest{
+			ID:            testProvisioningRuleID,
+			DisplayName:   "Engineering readers",
+			Provider:      providerFixture().Issuer,
+			Condition:     `hasAny(claims.groups, ["/engineering"])`,
+			AssignRoleIDs: []string{"notes-writer", "notes-writer", testRoleID},
+			Enabled:       true,
+		}
+
+		rule, err := store.UpdateProvisioningRule(context.Background(), updated)
+		require.NoError(t, err)
+		assert.Equal(t, []string{"notes-writer", testRoleID}, rule.AssignRoleIDs)
+
+		found, err := store.FindProvisioningRule(context.Background(), testProvisioningRuleID)
+		require.NoError(t, err)
+		assert.ElementsMatch(t, []string{"notes-writer", testRoleID}, found.AssignRoleIDs)
+	})
 }

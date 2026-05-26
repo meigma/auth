@@ -255,6 +255,25 @@ func runIdentitySuite(t *testing.T, newStore func(t *testing.T) Store) {
 		assert.Equal(t, []string{testAction}, actions)
 	})
 
+	t.Run("provision identity tolerates duplicate initial role IDs", func(t *testing.T) {
+		store := newStore(t)
+		createRole(t, store, testRoleID)
+		require.NoError(t, store.GrantRoleAction(context.Background(), authkit.GrantRoleActionRequest{
+			RoleID: testRoleID,
+			Action: testAction,
+		}))
+		req := provisionRequest()
+		req.InitialRoleIDs = []string{testRoleID, testRoleID}
+
+		result, err := store.ProvisionIdentity(context.Background(), req)
+		require.NoError(t, err)
+		require.True(t, result.Created)
+
+		actions, err := store.ResolvePrincipalActions(context.Background(), result.Principal.ID)
+		require.NoError(t, err)
+		assert.Equal(t, []string{testAction}, actions)
+	})
+
 	t.Run("provision identity fails when initial role is missing", func(t *testing.T) {
 		store := newStore(t)
 		req := provisionRequest()

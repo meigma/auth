@@ -24,3 +24,24 @@ func validateRequiredStrings(name string, values []string) error {
 
 	return validateNonEmptyStrings(name, values)
 }
+
+// uniqueStrings returns values with duplicates removed, preserving the order
+// of first occurrence. A nil or empty input returns nil.
+func uniqueStrings(values []string) []string {
+	if len(values) == 0 {
+		return nil
+	}
+
+	unique := make([]string, 0, len(values))
+	seen := make(map[string]struct{}, len(values))
+	for _, value := range values {
+		if _, ok := seen[value]; ok {
+			continue
+		}
+
+		seen[value] = struct{}{}
+		unique = append(unique, value)
+	}
+
+	return unique
+}
