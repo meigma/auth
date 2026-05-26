@@ -10,7 +10,9 @@ import (
 	"github.com/meigma/authkit/apikey"
 )
 
-// CreateToken stores token.
+// CreateToken stores token. The token's PrincipalID must reference an
+// existing principal; otherwise `authkit.ErrPrincipalNotFound` is returned.
+// Returns an error if a token with the same ID already exists.
 func (s *Store) CreateToken(ctx context.Context, token apikey.StoredToken) error {
 	if err := ctx.Err(); err != nil {
 		return err
@@ -35,7 +37,8 @@ func (s *Store) CreateToken(ctx context.Context, token apikey.StoredToken) error
 	return nil
 }
 
-// FindToken returns the token for tokenID.
+// FindToken returns the token identified by tokenID, or
+// `apikey.ErrTokenNotFound` if no such token exists.
 func (s *Store) FindToken(ctx context.Context, tokenID string) (apikey.StoredToken, error) {
 	if err := ctx.Err(); err != nil {
 		return apikey.StoredToken{}, err
@@ -53,6 +56,7 @@ func (s *Store) FindToken(ctx context.Context, tokenID string) (apikey.StoredTok
 }
 
 // UpdateTokenLastUsed records the most recent successful use of tokenID.
+// Returns `apikey.ErrTokenNotFound` if no such token exists.
 func (s *Store) UpdateTokenLastUsed(ctx context.Context, tokenID string, usedAt time.Time) error {
 	if err := ctx.Err(); err != nil {
 		return err
@@ -72,7 +76,8 @@ func (s *Store) UpdateTokenLastUsed(ctx context.Context, tokenID string, usedAt 
 	return nil
 }
 
-// RevokeToken records tokenID as revoked.
+// RevokeToken records tokenID as revoked at revokedAt. Returns
+// `apikey.ErrTokenNotFound` if no such token exists.
 func (s *Store) RevokeToken(ctx context.Context, tokenID string, revokedAt time.Time) error {
 	if err := ctx.Err(); err != nil {
 		return err
@@ -92,7 +97,9 @@ func (s *Store) RevokeToken(ctx context.Context, tokenID string, revokedAt time.
 	return nil
 }
 
-// ListPrincipalTokenMetadata returns API-token metadata for principalID.
+// ListPrincipalTokenMetadata returns API-token metadata for principalID,
+// sorted by token ID. Returns `authkit.ErrPrincipalNotFound` if no such
+// principal exists. The returned slice contains no secret material.
 func (s *Store) ListPrincipalTokenMetadata(
 	ctx context.Context,
 	principalID string,
@@ -125,6 +132,8 @@ func (s *Store) ListPrincipalTokenMetadata(
 	return tokens, nil
 }
 
+// cloneStoredToken returns a copy of token with independent LastUsedAt and
+// RevokedAt pointers.
 func cloneStoredToken(token apikey.StoredToken) apikey.StoredToken {
 	token.LastUsedAt = cloneTime(token.LastUsedAt)
 	token.RevokedAt = cloneTime(token.RevokedAt)
@@ -132,6 +141,8 @@ func cloneStoredToken(token apikey.StoredToken) apikey.StoredToken {
 	return token
 }
 
+// tokenMetadataFromStored projects a stored token onto its metadata view,
+// stripping the secret hash and copying the timestamp pointers defensively.
 func tokenMetadataFromStored(token apikey.StoredToken) apikey.TokenMetadata {
 	return apikey.TokenMetadata{
 		ID:          token.ID,
@@ -143,6 +154,8 @@ func tokenMetadataFromStored(token apikey.StoredToken) apikey.TokenMetadata {
 	}
 }
 
+// cloneTime returns an independent pointer to the dereferenced time, or nil
+// when value is nil.
 func cloneTime(value *time.Time) *time.Time {
 	if value == nil {
 		return nil
