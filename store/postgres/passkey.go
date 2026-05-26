@@ -14,7 +14,8 @@ import (
 	"github.com/meigma/authkit/passkey"
 )
 
-// FindUserByPrincipal returns the passkey user for principalID and rpID.
+// FindUserByPrincipal returns the passkey user for principalID and rpID, or
+// `passkey.ErrUserNotFound` if no such user exists.
 func (s *Store) FindUserByPrincipal(ctx context.Context, rpID string, principalID string) (passkey.User, error) {
 	if err := ctx.Err(); err != nil {
 		return passkey.User{}, err
@@ -31,7 +32,8 @@ func (s *Store) FindUserByPrincipal(ctx context.Context, rpID string, principalI
 	return user, nil
 }
 
-// FindUserByHandle returns the passkey user for handle and rpID.
+// FindUserByHandle returns the passkey user for handle and rpID, or
+// `passkey.ErrUserNotFound` if no such user exists.
 func (s *Store) FindUserByHandle(ctx context.Context, rpID string, handle []byte) (passkey.User, error) {
 	if err := ctx.Err(); err != nil {
 		return passkey.User{}, err
@@ -48,7 +50,9 @@ func (s *Store) FindUserByHandle(ctx context.Context, rpID string, handle []byte
 	return user, nil
 }
 
-// ListCredentials returns passkey credentials for userHandle and rpID.
+// ListCredentials returns passkey credentials for userHandle and rpID,
+// sorted by credential ID. Returns an empty slice (no error) when no user
+// matches the handle.
 func (s *Store) ListCredentials(ctx context.Context, rpID string, userHandle []byte) ([]passkey.Credential, error) {
 	if err := ctx.Err(); err != nil {
 		return nil, err
@@ -83,7 +87,12 @@ func (s *Store) ListCredentials(ctx context.Context, rpID string, userHandle []b
 	return credentials, nil
 }
 
-// CreateRegistration atomically stores a passkey user, credential, and identity link.
+// CreateRegistration atomically stores a passkey user, credential, and
+// identity link in one transaction. Returns `passkey.ErrUserExists` when
+// the same handle is already bound to a different principal (or the same
+// principal to a different handle), `passkey.ErrCredentialExists` when the
+// credential ID is already stored, and a generic error when the identity
+// link conflicts with a different principal.
 func (s *Store) CreateRegistration(
 	ctx context.Context,
 	registration passkey.Registration,
@@ -95,66 +104,61 @@ func (s *Store) CreateRegistration(
 		return passkey.RegistrationResult{}, err
 	}
 
-	tx, err := s.pool.Begin(ctx)
-	if err != nil {
-		return passkey.RegistrationResult{}, fmt.Errorf("postgres: begin passkey registration: %w", err)
-	}
-	defer func() {
-		_ = tx.Rollback(ctx)
-	}()
-
-	if userErr := ensurePasskeyUser(ctx, tx, registration.User); userErr != nil {
-		return passkey.RegistrationResult{}, userErr
-	}
-
-	encodedCredential, err := encodeWebAuthnCredential(registration.Credential.WebAuthn)
-	if err != nil {
-		return passkey.RegistrationResult{}, err
-	}
-	if _, execErr := tx.Exec(
-		ctx,
-		`insert into authkit_passkey_credentials
-			(rp_id, credential_id, principal_id, user_handle, webauthn)
-		values ($1, $2, $3, $4, $5::jsonb)`,
-		registration.Credential.RPID,
-		registration.Credential.CredentialID,
-		registration.Credential.PrincipalID,
-		registration.Credential.UserHandle,
-		encodedCredential,
-	); execErr != nil {
-		if isPostgresCode(execErr, uniqueViolation) {
-			return passkey.RegistrationResult{}, passkey.ErrCredentialExists
-		}
-		if isPostgresCode(execErr, foreignKeyViolation) {
-			return passkey.RegistrationResult{}, fmt.Errorf(
-				"postgres: passkey user or principal does not exist: %w",
-				execErr,
-			)
+	return withTx(ctx, s.pool, "passkey registration", func(tx pgx.Tx) (passkey.RegistrationResult, error) {
+		if userErr := ensurePasskeyUser(ctx, tx, registration.User); userErr != nil {
+			return passkey.RegistrationResult{}, userErr
 		}
 
-		return passkey.RegistrationResult{}, fmt.Errorf("postgres: create passkey credential: %w", execErr)
-	}
+		encodedCredential, err := encodeWebAuthnCredential(registration.Credential.WebAuthn)
+		if err != nil {
+			return passkey.RegistrationResult{}, err
+		}
+		if _, execErr := tx.Exec(
+			ctx,
+			`insert into authkit_passkey_credentials
+				(rp_id, credential_id, principal_id, user_handle, webauthn)
+			values ($1, $2, $3, $4, $5::jsonb)`,
+			registration.Credential.RPID,
+			registration.Credential.CredentialID,
+			registration.Credential.PrincipalID,
+			registration.Credential.UserHandle,
+			encodedCredential,
+		); execErr != nil {
+			if isPostgresCode(execErr, uniqueViolation) {
+				return passkey.RegistrationResult{}, passkey.ErrCredentialExists
+			}
+			if isPostgresCode(execErr, foreignKeyViolation) {
+				return passkey.RegistrationResult{}, fmt.Errorf(
+					"postgres: passkey user or principal does not exist: %w",
+					execErr,
+				)
+			}
 
-	link, err := linkPasskeyIdentity(ctx, tx, authkit.LinkIdentityRequest{
-		Provider:    registration.Identity.Provider,
-		Subject:     registration.Identity.Subject,
-		PrincipalID: registration.User.PrincipalID,
+			return passkey.RegistrationResult{}, fmt.Errorf("postgres: create passkey credential: %w", execErr)
+		}
+
+		link, err := linkPasskeyIdentity(ctx, tx, authkit.LinkIdentityRequest{
+			Provider:    registration.Identity.Provider,
+			Subject:     registration.Identity.Subject,
+			PrincipalID: registration.User.PrincipalID,
+		})
+		if err != nil {
+			return passkey.RegistrationResult{}, err
+		}
+
+		return passkey.RegistrationResult{
+			User:       clonePasskeyUser(registration.User),
+			Credential: clonePasskeyCredential(registration.Credential),
+			Link:       link,
+		}, nil
 	})
-	if err != nil {
-		return passkey.RegistrationResult{}, err
-	}
-	if err := tx.Commit(ctx); err != nil {
-		return passkey.RegistrationResult{}, fmt.Errorf("postgres: commit passkey registration: %w", err)
-	}
-
-	return passkey.RegistrationResult{
-		User:       clonePasskeyUser(registration.User),
-		Credential: clonePasskeyCredential(registration.Credential),
-		Link:       link,
-	}, nil
 }
 
-// UpdateCredentialAfterLogin stores passkey credential metadata after login.
+// UpdateCredentialAfterLogin stores passkey credential metadata after a
+// successful login. The credential's binding fields (RPID, PrincipalID,
+// UserHandle, CredentialID) are part of the WHERE clause so a rebind
+// attempt updates zero rows and returns an error rather than silently
+// rebinding.
 func (s *Store) UpdateCredentialAfterLogin(ctx context.Context, credential passkey.Credential) error {
 	if err := ctx.Err(); err != nil {
 		return err
@@ -167,6 +171,9 @@ func (s *Store) UpdateCredentialAfterLogin(ctx context.Context, credential passk
 	if err != nil {
 		return err
 	}
+	// Security invariant: the WHERE clause pins (RP, credential, principal,
+	// user handle) so this update never rebinds a credential to a
+	// different user.
 	tag, err := s.pool.Exec(
 		ctx,
 		`update authkit_passkey_credentials
@@ -192,6 +199,12 @@ func (s *Store) UpdateCredentialAfterLogin(ctx context.Context, credential passk
 	return nil
 }
 
+// ensurePasskeyUser inserts the passkey user when neither (principal, RP)
+// nor (handle, RP) is bound, returns nil when both indexes already point
+// at an identical user, and returns `passkey.ErrUserExists` when either
+// index resolves to a different user. The third disagreement case (one
+// index hits, the other misses, with the hit not matching the input)
+// signals a corrupted store and surfaces as a generic error.
 func ensurePasskeyUser(ctx context.Context, tx pgx.Tx, user passkey.User) error {
 	existingByPrincipal, principalErr := findPasskeyUserByPrincipal(ctx, tx, user.RPID, user.PrincipalID)
 	if principalErr != nil && !errors.Is(principalErr, pgx.ErrNoRows) {
@@ -239,6 +252,8 @@ func ensurePasskeyUser(ctx context.Context, tx pgx.Tx, user passkey.User) error 
 	return nil
 }
 
+// findPasskeyUserByPrincipal reads the passkey user row keyed by (rpID,
+// principalID). Returns `pgx.ErrNoRows` when no such user exists.
 func findPasskeyUserByPrincipal(
 	ctx context.Context,
 	query rowQuerier,
@@ -255,6 +270,8 @@ func findPasskeyUserByPrincipal(
 	))
 }
 
+// findPasskeyUserByHandle reads the passkey user row keyed by (rpID,
+// handle). Returns `pgx.ErrNoRows` when no such user exists.
 func findPasskeyUserByHandle(
 	ctx context.Context,
 	query rowQuerier,
@@ -271,6 +288,8 @@ func findPasskeyUserByHandle(
 	))
 }
 
+// scanPasskeyUser reads a passkey-user row. The row must select rp_id,
+// principal_id, user_handle, name, and display_name in that order.
 func scanPasskeyUser(row scanner) (passkey.User, error) {
 	var user passkey.User
 	if err := row.Scan(
@@ -286,6 +305,9 @@ func scanPasskeyUser(row scanner) (passkey.User, error) {
 	return clonePasskeyUser(user), nil
 }
 
+// scanPasskeyCredential reads a passkey-credential row. The row must
+// select rp_id, principal_id, user_handle, credential_id, and the
+// JSONB-encoded WebAuthn record (as text) in that order.
 func scanPasskeyCredential(row scanner) (passkey.Credential, error) {
 	var credential passkey.Credential
 	var encodedCredential string
@@ -305,6 +327,10 @@ func scanPasskeyCredential(row scanner) (passkey.Credential, error) {
 	return clonePasskeyCredential(credential), nil
 }
 
+// linkPasskeyIdentity links the supplied identity to req.PrincipalID inside
+// the passkey-registration transaction. Returns the existing link when it
+// already binds to the same principal (idempotent), or an error when it
+// binds to a different principal (cross-principal rebind rejection).
 func linkPasskeyIdentity(
 	ctx context.Context,
 	query queryExecutor,
@@ -312,6 +338,8 @@ func linkPasskeyIdentity(
 ) (authkit.ExternalIdentity, error) {
 	link, err := findIdentityLink(ctx, query, req.Provider, req.Subject)
 	if err == nil {
+		// Cross-principal rebind is rejected so a passkey enrollment
+		// cannot silently steal another principal's external identity.
 		if link.PrincipalID == req.PrincipalID {
 			return link, nil
 		}
@@ -349,28 +377,8 @@ func linkPasskeyIdentity(
 	return link, nil
 }
 
-func findIdentityLink(
-	ctx context.Context,
-	query rowQuerier,
-	provider string,
-	subject string,
-) (authkit.ExternalIdentity, error) {
-	var link authkit.ExternalIdentity
-	err := query.QueryRow(
-		ctx,
-		`select provider, subject, principal_id
-		from authkit_external_identities
-		where provider = $1 and subject = $2`,
-		provider,
-		subject,
-	).Scan(&link.Provider, &link.Subject, &link.PrincipalID)
-	if err != nil {
-		return authkit.ExternalIdentity{}, err
-	}
-
-	return link, nil
-}
-
+// validatePasskeyRegistration validates a registration's structural fields
+// and the (user, credential) binding consistency.
 func validatePasskeyRegistration(registration passkey.Registration) error {
 	if err := validatePasskeyUser(registration.User); err != nil {
 		return err
@@ -393,6 +401,7 @@ func validatePasskeyRegistration(registration passkey.Registration) error {
 	return nil
 }
 
+// validatePasskeyUser validates the structural fields of a passkey user.
 func validatePasskeyUser(user passkey.User) error {
 	if user.RPID == "" {
 		return errors.New("postgres: passkey RP ID is required")
@@ -407,6 +416,9 @@ func validatePasskeyUser(user passkey.User) error {
 	return nil
 }
 
+// validatePasskeyCredential validates the structural fields of a passkey
+// credential including non-empty RPID, PrincipalID, UserHandle, and
+// CredentialID.
 func validatePasskeyCredential(credential passkey.Credential) error {
 	if credential.RPID == "" {
 		return errors.New("postgres: passkey credential RP ID is required")
@@ -424,6 +436,8 @@ func validatePasskeyCredential(credential passkey.Credential) error {
 	return nil
 }
 
+// samePasskeyUser reports whether two passkey users describe the same
+// record across every observable field.
 func samePasskeyUser(a passkey.User, b passkey.User) bool {
 	return a.RPID == b.RPID &&
 		a.PrincipalID == b.PrincipalID &&
@@ -432,15 +446,7 @@ func samePasskeyUser(a passkey.User, b passkey.User) bool {
 		a.DisplayName == b.DisplayName
 }
 
-func encodeWebAuthnCredential(credential webauthn.Credential) (string, error) {
-	encoded, err := json.Marshal(credential)
-	if err != nil {
-		return "", fmt.Errorf("postgres: encode passkey credential: %w", err)
-	}
-
-	return string(encoded), nil
-}
-
+// clonePasskeyUser returns a copy of user with an independent Handle slice.
 func clonePasskeyUser(user passkey.User) passkey.User {
 	return passkey.User{
 		RPID:        user.RPID,
@@ -451,6 +457,8 @@ func clonePasskeyUser(user passkey.User) passkey.User {
 	}
 }
 
+// clonePasskeyCredential returns a copy of credential with independent
+// UserHandle, CredentialID, and WebAuthn byte slices.
 func clonePasskeyCredential(credential passkey.Credential) passkey.Credential {
 	return passkey.Credential{
 		RPID:         credential.RPID,
@@ -461,6 +469,9 @@ func clonePasskeyCredential(credential passkey.Credential) passkey.Credential {
 	}
 }
 
+// cloneWebAuthnCredential returns a copy of the upstream webauthn.Credential
+// with every nested byte slice copied so the stored record cannot mutate
+// through aliasing.
 func cloneWebAuthnCredential(credential webauthn.Credential) webauthn.Credential {
 	clone := credential
 	clone.ID = clonePasskeyBytes(credential.ID)
@@ -475,6 +486,8 @@ func cloneWebAuthnCredential(credential webauthn.Credential) webauthn.Credential
 	return clone
 }
 
+// clonePasskeyBytes returns an independent copy of value. A nil or empty
+// input returns nil.
 func clonePasskeyBytes(value []byte) []byte {
 	if len(value) == 0 {
 		return nil
