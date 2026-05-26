@@ -15,7 +15,10 @@ const migrationLockID int64 = 0x617574686b6974
 //go:embed migrations/*.sql
 var migrationFiles embed.FS
 
-// Migrate applies authkit's PostgreSQL schema migrations.
+// Migrate applies authkit's PostgreSQL schema migrations. The migrations
+// are embedded into the binary, applied in lexical filename order, and
+// idempotent on re-runs (each migration is a CREATE TABLE IF NOT EXISTS or
+// equivalent). Pool is the caller's; Migrate does not take ownership.
 func Migrate(ctx context.Context, pool *pgxpool.Pool) error {
 	if err := ctx.Err(); err != nil {
 		return err
@@ -32,6 +35,9 @@ func Migrate(ctx context.Context, pool *pgxpool.Pool) error {
 		_ = tx.Rollback(ctx)
 	}()
 
+	// Transaction-scoped advisory lock so concurrent Migrate callers
+	// serialize against each other; the lock releases automatically when
+	// the transaction commits or rolls back.
 	if _, execErr := tx.Exec(ctx, "select pg_advisory_xact_lock($1)", migrationLockID); execErr != nil {
 		return fmt.Errorf("postgres: acquire migration lock: %w", execErr)
 	}
