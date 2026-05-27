@@ -3,7 +3,6 @@ package exchange
 import (
 	"context"
 	"errors"
-	"fmt"
 
 	"github.com/meigma/authkit"
 	"github.com/meigma/authkit/access/jwt"
@@ -105,21 +104,3 @@ func (e *APITokenExchanger) Exchange(ctx context.Context, req APITokenRequest) (
 	}, nil
 }
 
-func exchangeError(operation string, err error) error {
-	if isContextError(err) {
-		return err
-	}
-	if errors.Is(err, authkit.ErrUnauthenticated) || errors.Is(err, authkit.ErrUnresolvedIdentity) {
-		return err
-	}
-
-	return fmt.Errorf("%w: %s: %w", authkit.ErrInternal, operation, err)
-}
-
-func unauthenticated(reason string) error {
-	return fmt.Errorf("%w: %s", authkit.ErrUnauthenticated, reason)
-}
-
-func isContextError(err error) bool {
-	return errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded)
-}
