@@ -17,7 +17,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/meigma/authkit"
-	"github.com/meigma/authkit/roleauth"
+	"github.com/meigma/authkit/authz/role"
 	"github.com/meigma/authkit/store/memory"
 )
 
@@ -298,7 +298,7 @@ func TestVerifiedTokenUsesStorageBackedAuthorization(t *testing.T) {
 	loaded, err := store.FindPrincipal(context.Background(), verified.PrincipalID)
 	require.NoError(t, err)
 
-	authorizer, err := roleauth.NewAuthorizer(store)
+	authorizer, err := role.NewAuthorizer(store)
 	require.NoError(t, err)
 	decision, err := authorizer.Can(context.Background(), authkit.AuthorizationCheck{
 		Principal: loaded,

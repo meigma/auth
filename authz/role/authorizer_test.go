@@ -1,4 +1,4 @@
-package roleauth_test
+package role_test
 
 import (
 	"context"
@@ -15,7 +15,7 @@ import (
 	"github.com/meigma/authkit/accessjwtauth"
 	"github.com/meigma/authkit/httpauth"
 	"github.com/meigma/authkit/internal/authtest"
-	"github.com/meigma/authkit/roleauth"
+	"github.com/meigma/authkit/authz/role"
 	"github.com/meigma/authkit/store/memory"
 )
 
@@ -26,7 +26,7 @@ const (
 )
 
 func TestNewAuthorizerValidatesResolver(t *testing.T) {
-	authorizer, err := roleauth.NewAuthorizer(nil)
+	authorizer, err := role.NewAuthorizer(nil)
 
 	require.Error(t, err)
 	assert.Nil(t, authorizer)
@@ -95,7 +95,7 @@ func TestAuthorizerCan(t *testing.T) {
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			authorizer, err := roleauth.NewAuthorizer(tt.resolver)
+			authorizer, err := role.NewAuthorizer(tt.resolver)
 			require.NoError(t, err)
 
 			decision, err := authorizer.Can(context.Background(), tt.check)
@@ -110,7 +110,7 @@ func TestAuthorizerCan(t *testing.T) {
 }
 
 func TestAuthorizerRespectsContextCancellation(t *testing.T) {
-	authorizer, err := roleauth.NewAuthorizer(&fakeActionResolver{actions: []string{testAction}})
+	authorizer, err := role.NewAuthorizer(&fakeActionResolver{actions: []string{testAction}})
 	require.NoError(t, err)
 	ctx, cancel := context.WithCancel(context.Background())
 	cancel()
@@ -149,7 +149,7 @@ func TestAuthorizerAllowsHTTPMiddlewareThroughAccessJWT(t *testing.T) {
 	require.NoError(t, err)
 	authenticator, err := accessjwtauth.NewAuthenticator(verifier, store)
 	require.NoError(t, err)
-	authorizer, err := roleauth.NewAuthorizer(store)
+	authorizer, err := role.NewAuthorizer(store)
 	require.NoError(t, err)
 	pipeline, err := authkit.NewPipeline(authkit.PipelineOptions{
 		PrincipalAuthenticators: []authkit.PrincipalAuthenticator{authenticator},
