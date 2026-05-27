@@ -11,7 +11,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/meigma/authkit"
-	"github.com/meigma/authkit/accessjwt"
+	"github.com/meigma/authkit/access/jwt"
 	"github.com/meigma/authkit/compose"
 	"github.com/meigma/authkit/httpauth"
 	"github.com/meigma/authkit/internal/authtest"
@@ -103,7 +103,7 @@ func TestNewHTTPWithAccessJWTAuthenticatesPrincipals(t *testing.T) {
 	})
 	require.NoError(t, err)
 	issuer, verifier := newAccessJWTIssuerAndVerifier(t)
-	issued, err := issuer.IssueToken(ctx, accessjwt.IssueRequest{
+	issued, err := issuer.IssueToken(ctx, jwt.IssueRequest{
 		PrincipalID: principal.ID,
 	})
 	require.NoError(t, err)
@@ -215,12 +215,12 @@ func TestAccessJWTSpecWrapsConstructorErrors(t *testing.T) {
 		{
 			name: "verifier is required",
 			spec: compose.AccessJWT(nil, store),
-			want: "compose: build principal authenticator 0: accessjwtauth: verifier is required",
+			want: "compose: build principal authenticator 0: middleware: verifier is required",
 		},
 		{
 			name: "principal finder is required",
 			spec: compose.AccessJWT(verifier, nil),
-			want: "compose: build principal authenticator 0: accessjwtauth: principal finder is required",
+			want: "compose: build principal authenticator 0: middleware: principal finder is required",
 		},
 	}
 
@@ -292,7 +292,7 @@ func requestWithBearer(token string) *http.Request {
 	return req
 }
 
-func newAccessJWTIssuerAndVerifier(t *testing.T) (*accessjwt.Issuer, *accessjwt.Verifier) {
+func newAccessJWTIssuerAndVerifier(t *testing.T) (*jwt.Issuer, *jwt.Verifier) {
 	t.Helper()
 
 	return authtest.NewAccessJWTIssuerAndVerifier(t)

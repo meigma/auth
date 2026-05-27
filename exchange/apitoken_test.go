@@ -10,7 +10,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/meigma/authkit"
-	"github.com/meigma/authkit/accessjwt"
+	"github.com/meigma/authkit/access/jwt"
 	"github.com/meigma/authkit/proof/apikey"
 	"github.com/meigma/authkit/exchange"
 	"github.com/meigma/authkit/internal/authtest"
@@ -269,7 +269,7 @@ func newAPITokenExchanger(t *testing.T, opts exchange.APITokenOptions) *exchange
 	return exchanger
 }
 
-func newAccessJWTIssuerAndVerifier(t *testing.T) (*accessjwt.Issuer, *accessjwt.Verifier) {
+func newAccessJWTIssuerAndVerifier(t *testing.T) (*jwt.Issuer, *jwt.Verifier) {
 	t.Helper()
 
 	return authtest.NewAccessJWTIssuerAndVerifier(
@@ -305,14 +305,14 @@ func (f fakePrincipalFinder) FindPrincipal(
 }
 
 type fakeAccessTokenIssuer struct {
-	token accessjwt.IssuedToken
+	token jwt.IssuedToken
 	err   error
 }
 
 func (f fakeAccessTokenIssuer) IssueToken(
 	context.Context,
-	accessjwt.IssueRequest,
-) (accessjwt.IssuedToken, error) {
+	jwt.IssueRequest,
+) (jwt.IssuedToken, error) {
 	return f.token, f.err
 }
 

@@ -2,8 +2,8 @@ package compose
 
 import (
 	"github.com/meigma/authkit"
-	"github.com/meigma/authkit/accessjwt"
-	"github.com/meigma/authkit/accessjwtauth"
+	"github.com/meigma/authkit/access/jwt"
+	"github.com/meigma/authkit/access/middleware"
 )
 
 // PrincipalAuthenticatorSpec builds one authkit principal authenticator for a composed service.
@@ -13,13 +13,13 @@ type PrincipalAuthenticatorSpec interface {
 }
 
 type accessJWTAuthenticatorSpec struct {
-	verifier        *accessjwt.Verifier
+	verifier        *jwt.Verifier
 	principalFinder authkit.PrincipalFinder
 }
 
 // AccessJWT configures an access JWT authenticator from verifier and principalFinder.
 func AccessJWT(
-	verifier *accessjwt.Verifier,
+	verifier *jwt.Verifier,
 	principalFinder authkit.PrincipalFinder,
 ) PrincipalAuthenticatorSpec {
 	return accessJWTAuthenticatorSpec{
@@ -29,5 +29,5 @@ func AccessJWT(
 }
 
 func (s accessJWTAuthenticatorSpec) BuildPrincipalAuthenticator() (authkit.PrincipalAuthenticator, error) {
-	return accessjwtauth.NewAuthenticator(s.verifier, s.principalFinder)
+	return middleware.NewAuthenticator(s.verifier, s.principalFinder)
 }

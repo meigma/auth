@@ -1,4 +1,4 @@
-package accessjwt
+package jwt
 
 import (
 	"context"
@@ -33,10 +33,10 @@ func NewVerifier(opts VerifierOptions) (*Verifier, error) {
 		return nil, err
 	}
 	if opts.KeySet == nil || opts.KeySet.Len() == 0 {
-		return nil, errors.New("accessjwt: key set is required")
+		return nil, errors.New("jwt: key set is required")
 	}
 	if opts.AcceptableSkew < 0 {
-		return nil, errors.New("accessjwt: acceptable skew must not be negative")
+		return nil, errors.New("jwt: acceptable skew must not be negative")
 	}
 
 	algorithmMap, err := signatureAlgorithms(opts.AllowedAlgorithms)
@@ -49,7 +49,7 @@ func NewVerifier(opts VerifierOptions) (*Verifier, error) {
 
 	keySet, err := opts.KeySet.Clone()
 	if err != nil {
-		return nil, fmt.Errorf("accessjwt: clone key set: %w", err)
+		return nil, fmt.Errorf("jwt: clone key set: %w", err)
 	}
 
 	clock := opts.Clock

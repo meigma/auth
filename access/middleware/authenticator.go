@@ -1,4 +1,4 @@
-package accessjwtauth
+package middleware
 
 import (
 	"context"
@@ -8,7 +8,7 @@ import (
 	"strings"
 
 	"github.com/meigma/authkit"
-	"github.com/meigma/authkit/accessjwt"
+	"github.com/meigma/authkit/access/jwt"
 )
 
 const (
@@ -20,20 +20,20 @@ const (
 
 // Authenticator verifies authkit access JWT bearer tokens from HTTP requests.
 type Authenticator struct {
-	verifier        *accessjwt.Verifier
+	verifier        *jwt.Verifier
 	principalFinder authkit.PrincipalFinder
 }
 
 // NewAuthenticator constructs an access JWT request authenticator.
 func NewAuthenticator(
-	verifier *accessjwt.Verifier,
+	verifier *jwt.Verifier,
 	principalFinder authkit.PrincipalFinder,
 ) (*Authenticator, error) {
 	if verifier == nil {
-		return nil, errors.New("accessjwtauth: verifier is required")
+		return nil, errors.New("middleware: verifier is required")
 	}
 	if principalFinder == nil {
-		return nil, errors.New("accessjwtauth: principal finder is required")
+		return nil, errors.New("middleware: principal finder is required")
 	}
 
 	return &Authenticator{

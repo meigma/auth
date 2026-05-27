@@ -1,4 +1,4 @@
-package accessjwt
+package jwt
 
 import (
 	"context"

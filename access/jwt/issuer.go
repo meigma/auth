@@ -1,4 +1,4 @@
-package accessjwt
+package jwt
 
 import (
 	"context"
@@ -34,10 +34,10 @@ func NewIssuer(opts IssuerOptions) (*Issuer, error) {
 		return nil, err
 	}
 	if opts.TTL <= 0 {
-		return nil, errors.New("accessjwt: TTL must be positive")
+		return nil, errors.New("jwt: TTL must be positive")
 	}
 	if opts.SigningKey == nil {
-		return nil, errors.New("accessjwt: signing key is required")
+		return nil, errors.New("jwt: signing key is required")
 	}
 	if err := validateKeyID("signing key", opts.SigningKey); err != nil {
 		return nil, err
@@ -82,7 +82,7 @@ func (i *Issuer) IssueToken(ctx context.Context, req IssueRequest) (IssuedToken,
 
 	tokenID, tokenIDErr := i.tokenID()
 	if tokenIDErr != nil {
-		return IssuedToken{}, fmt.Errorf("accessjwt: generate token ID: %w", tokenIDErr)
+		return IssuedToken{}, fmt.Errorf("jwt: generate token ID: %w", tokenIDErr)
 	}
 	if validationErr := validateRequiredString("token ID", tokenID); validationErr != nil {
 		return IssuedToken{}, validationErr
@@ -99,12 +99,12 @@ func (i *Issuer) IssueToken(ctx context.Context, req IssueRequest) (IssuedToken,
 		JwtID(tokenID).
 		Build()
 	if err != nil {
-		return IssuedToken{}, fmt.Errorf("accessjwt: build token: %w", err)
+		return IssuedToken{}, fmt.Errorf("jwt: build token: %w", err)
 	}
 
 	headers := jws.NewHeaders()
 	if headerErr := headers.Set(jws.TypeKey, TokenType); headerErr != nil {
-		return IssuedToken{}, fmt.Errorf("accessjwt: set token type: %w", headerErr)
+		return IssuedToken{}, fmt.Errorf("jwt: set token type: %w", headerErr)
 	}
 
 	signed, err := jwxjwt.Sign(
@@ -112,7 +112,7 @@ func (i *Issuer) IssueToken(ctx context.Context, req IssueRequest) (IssuedToken,
 		jwxjwt.WithKey(i.algorithm, i.signingKey, jws.WithProtectedHeaders(headers)),
 	)
 	if err != nil {
-		return IssuedToken{}, fmt.Errorf("accessjwt: sign token: %w", err)
+		return IssuedToken{}, fmt.Errorf("jwt: sign token: %w", err)
 	}
 
 	return IssuedToken{
@@ -126,10 +126,10 @@ func (i *Issuer) IssueToken(ctx context.Context, req IssueRequest) (IssuedToken,
 
 func validateRequiredString(name string, value string) error {
 	if strings.TrimSpace(value) == "" {
-		return fmt.Errorf("accessjwt: %s is required", name)
+		return fmt.Errorf("jwt: %s is required", name)
 	}
 	if strings.TrimSpace(value) != value {
-		return fmt.Errorf("accessjwt: %s must not contain surrounding whitespace", name)
+		return fmt.Errorf("jwt: %s must not contain surrounding whitespace", name)
 	}
 
 	return nil

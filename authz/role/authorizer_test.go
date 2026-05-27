@@ -11,8 +11,8 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/meigma/authkit"
-	"github.com/meigma/authkit/accessjwt"
-	"github.com/meigma/authkit/accessjwtauth"
+	"github.com/meigma/authkit/access/jwt"
+	"github.com/meigma/authkit/access/middleware"
 	"github.com/meigma/authkit/httpauth"
 	"github.com/meigma/authkit/internal/authtest"
 	"github.com/meigma/authkit/authz/role"
@@ -143,11 +143,11 @@ func TestAuthorizerAllowsHTTPMiddlewareThroughAccessJWT(t *testing.T) {
 		RoleID:      testRoleID,
 	}))
 	issuer, verifier := authtest.NewAccessJWTIssuerAndVerifier(t)
-	issued, err := issuer.IssueToken(ctx, accessjwt.IssueRequest{
+	issued, err := issuer.IssueToken(ctx, jwt.IssueRequest{
 		PrincipalID: principal.ID,
 	})
 	require.NoError(t, err)
-	authenticator, err := accessjwtauth.NewAuthenticator(verifier, store)
+	authenticator, err := middleware.NewAuthenticator(verifier, store)
 	require.NoError(t, err)
 	authorizer, err := role.NewAuthorizer(store)
 	require.NoError(t, err)

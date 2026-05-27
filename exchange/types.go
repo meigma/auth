@@ -4,7 +4,7 @@ import (
 	"context"
 
 	"github.com/meigma/authkit"
-	"github.com/meigma/authkit/accessjwt"
+	"github.com/meigma/authkit/access/jwt"
 	"github.com/meigma/authkit/proof/apikey"
 )
 
@@ -17,7 +17,7 @@ type APITokenVerifier interface {
 // AccessTokenIssuer issues authkit access JWTs.
 type AccessTokenIssuer interface {
 	// IssueToken issues an access JWT for req.PrincipalID.
-	IssueToken(ctx context.Context, req accessjwt.IssueRequest) (accessjwt.IssuedToken, error)
+	IssueToken(ctx context.Context, req jwt.IssueRequest) (jwt.IssuedToken, error)
 }
 
 // APITokenOptions configures an APITokenExchanger.
@@ -47,7 +47,7 @@ type APITokenResult struct {
 	Principal authkit.Principal
 
 	// AccessToken is the authkit access JWT issued for Principal.
-	AccessToken accessjwt.IssuedToken
+	AccessToken jwt.IssuedToken
 }
 
 // IdentityOptions configures an IdentityExchanger.
@@ -74,5 +74,5 @@ type IdentityResult struct {
 	Principal authkit.Principal
 
 	// AccessToken is the authkit access JWT issued for Principal.
-	AccessToken accessjwt.IssuedToken
+	AccessToken jwt.IssuedToken
 }

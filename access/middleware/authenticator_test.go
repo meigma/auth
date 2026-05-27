@@ -1,4 +1,4 @@
-package accessjwtauth_test
+package middleware_test
 
 import (
 	"context"
@@ -15,8 +15,8 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/meigma/authkit"
-	"github.com/meigma/authkit/accessjwt"
-	"github.com/meigma/authkit/accessjwtauth"
+	"github.com/meigma/authkit/access/jwt"
+	"github.com/meigma/authkit/access/middleware"
 	"github.com/meigma/authkit/store/memory"
 )
 
@@ -34,7 +34,7 @@ func TestNewAuthenticatorValidatesDependencies(t *testing.T) {
 
 	tests := []struct {
 		name            string
-		verifier        *accessjwt.Verifier
+		verifier        *jwt.Verifier
 		principalFinder authkit.PrincipalFinder
 	}{
 		{
@@ -49,7 +49,7 @@ func TestNewAuthenticatorValidatesDependencies(t *testing.T) {
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			authenticator, err := accessjwtauth.NewAuthenticator(tt.verifier, tt.principalFinder)
+			authenticator, err := middleware.NewAuthenticator(tt.verifier, tt.principalFinder)
 
 			require.Error(t, err)
 			assert.Nil(t, authenticator)
@@ -65,9 +65,9 @@ func TestAuthenticatorAuthenticatesAccessJWT(t *testing.T) {
 		DisplayName: "notes service",
 	})
 	require.NoError(t, err)
-	authenticator, err := accessjwtauth.NewAuthenticator(verifier, store)
+	authenticator, err := middleware.NewAuthenticator(verifier, store)
 	require.NoError(t, err)
-	issued, err := issuer.IssueToken(context.Background(), accessjwt.IssueRequest{
+	issued, err := issuer.IssueToken(context.Background(), jwt.IssueRequest{
 		PrincipalID: principal.ID,
 	})
 	require.NoError(t, err)
@@ -76,7 +76,7 @@ func TestAuthenticatorAuthenticatesAccessJWT(t *testing.T) {
 	authentication, err := authenticator.AuthenticatePrincipal(context.Background(), req)
 
 	require.NoError(t, err)
-	assert.Equal(t, accessjwtauth.Name, authenticator.Name())
+	assert.Equal(t, middleware.Name, authenticator.Name())
 	require.NotNil(t, authentication)
 	assert.Equal(t, principal, authentication.Principal)
 }
@@ -91,34 +91,34 @@ func TestAuthenticatorRejectsInvalidRequests(t *testing.T) {
 		DisplayName: "notes service",
 	})
 	require.NoError(t, err)
-	valid, err := issuer.IssueToken(context.Background(), accessjwt.IssueRequest{
+	valid, err := issuer.IssueToken(context.Background(), jwt.IssueRequest{
 		PrincipalID: principal.ID,
 	})
 	require.NoError(t, err)
 	expiredIssuer := newIssuer(t, privateKey, fixedTime().Add(-2*time.Hour), nil)
-	expired, err := expiredIssuer.IssueToken(context.Background(), accessjwt.IssueRequest{
+	expired, err := expiredIssuer.IssueToken(context.Background(), jwt.IssueRequest{
 		PrincipalID: principal.ID,
 	})
 	require.NoError(t, err)
-	wrongIssuer := newIssuer(t, privateKey, fixedTime(), func(opts *accessjwt.IssuerOptions) {
+	wrongIssuer := newIssuer(t, privateKey, fixedTime(), func(opts *jwt.IssuerOptions) {
 		opts.Issuer = "https://other.example.test"
 	})
-	wrongIssuerToken, err := wrongIssuer.IssueToken(context.Background(), accessjwt.IssueRequest{
+	wrongIssuerToken, err := wrongIssuer.IssueToken(context.Background(), jwt.IssueRequest{
 		PrincipalID: principal.ID,
 	})
 	require.NoError(t, err)
-	wrongAudience := newIssuer(t, privateKey, fixedTime(), func(opts *accessjwt.IssuerOptions) {
+	wrongAudience := newIssuer(t, privateKey, fixedTime(), func(opts *jwt.IssuerOptions) {
 		opts.Audience = "other-api"
 	})
-	wrongAudienceToken, err := wrongAudience.IssueToken(context.Background(), accessjwt.IssueRequest{
+	wrongAudienceToken, err := wrongAudience.IssueToken(context.Background(), jwt.IssueRequest{
 		PrincipalID: principal.ID,
 	})
 	require.NoError(t, err)
-	missingPrincipal, err := issuer.IssueToken(context.Background(), accessjwt.IssueRequest{
+	missingPrincipal, err := issuer.IssueToken(context.Background(), jwt.IssueRequest{
 		PrincipalID: "missing",
 	})
 	require.NoError(t, err)
-	authenticator, err := accessjwtauth.NewAuthenticator(verifier, store)
+	authenticator, err := middleware.NewAuthenticator(verifier, store)
 	require.NoError(t, err)
 
 	tests := []struct {
@@ -144,7 +144,7 @@ func TestAuthenticatorRejectsInvalidRequests(t *testing.T) {
 	}
 }
 
-func newIssuerAndVerifier(t *testing.T) (*accessjwt.Issuer, *accessjwt.Verifier) {
+func newIssuerAndVerifier(t *testing.T) (*jwt.Issuer, *jwt.Verifier) {
 	t.Helper()
 
 	privateKey, publicKey := newRSAKeyPair(t)
@@ -155,11 +155,11 @@ func newIssuer(
 	t *testing.T,
 	privateKey jwk.Key,
 	now time.Time,
-	mutate func(*accessjwt.IssuerOptions),
-) *accessjwt.Issuer {
+	mutate func(*jwt.IssuerOptions),
+) *jwt.Issuer {
 	t.Helper()
 
-	issuerOpts := accessjwt.IssuerOptions{
+	issuerOpts := jwt.IssuerOptions{
 		Issuer:     testIssuer,
 		Audience:   testAudience,
 		TTL:        time.Hour,
@@ -174,18 +174,18 @@ func newIssuer(
 	if mutate != nil {
 		mutate(&issuerOpts)
 	}
-	issuer, err := accessjwt.NewIssuer(issuerOpts)
+	issuer, err := jwt.NewIssuer(issuerOpts)
 	require.NoError(t, err)
 
 	return issuer
 }
 
-func newVerifier(t *testing.T, publicKey jwk.Key) *accessjwt.Verifier {
+func newVerifier(t *testing.T, publicKey jwk.Key) *jwt.Verifier {
 	t.Helper()
 
 	keySet := jwk.NewSet()
 	require.NoError(t, keySet.AddKey(publicKey))
-	verifier, err := accessjwt.NewVerifier(accessjwt.VerifierOptions{
+	verifier, err := jwt.NewVerifier(jwt.VerifierOptions{
 		Issuer:   testIssuer,
 		Audience: testAudience,
 		KeySet:   keySet,
