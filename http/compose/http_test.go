@@ -14,7 +14,6 @@ import (
 	"github.com/meigma/authkit/access/jwt"
 	"github.com/meigma/authkit/http/auth"
 	"github.com/meigma/authkit/http/compose"
-	"github.com/meigma/authkit/internal/authtest"
 	"github.com/meigma/authkit/store/memory"
 )
 
@@ -244,14 +243,6 @@ type testPrincipalAuthenticator struct {
 	principalID string
 }
 
-func newTestPrincipalAuthenticator(name string, accepted bool) *testPrincipalAuthenticator {
-	return &testPrincipalAuthenticator{
-		name:        name,
-		accepted:    accepted,
-		principalID: "principal_" + name,
-	}
-}
-
 func (a *testPrincipalAuthenticator) Name() string {
 	return a.name
 }
@@ -277,17 +268,4 @@ type testAuthorizer struct{}
 
 func (a testAuthorizer) Can(_ context.Context, _ authkit.AuthorizationCheck) (authkit.Decision, error) {
 	return authkit.Decision{Allowed: true}, nil
-}
-
-func requestWithBearer(token string) *http.Request {
-	req := httptest.NewRequest(http.MethodGet, "/", nil)
-	req.Header.Set("Authorization", "Bearer "+token)
-
-	return req
-}
-
-func newAccessJWTIssuerAndVerifier(t *testing.T) (*jwt.Issuer, *jwt.Verifier) {
-	t.Helper()
-
-	return authtest.NewAccessJWTIssuerAndVerifier(t)
 }
