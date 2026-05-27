@@ -156,33 +156,6 @@ func TestIdentityExchangerPassesThroughContextErrors(t *testing.T) {
 	assert.Empty(t, result)
 }
 
-func newIdentityExchanger(t *testing.T, opts exchange.IdentityOptions) *exchange.IdentityExchanger {
-	t.Helper()
-
-	exchanger, err := exchange.NewIdentityExchanger(opts)
-	require.NoError(t, err)
-
-	return exchanger
-}
-
-func testExchangeIdentity() authkit.Identity {
-	return authkit.Identity{
-		Provider: "https://issuer.example",
-		Subject:  "user-123",
-		Claims: map[string]any{
-			"email": "ada@example.test",
-		},
-	}
-}
-
-func testExchangePrincipal() authkit.Principal {
-	return authkit.Principal{
-		ID:          testPrincipalID,
-		Kind:        authkit.PrincipalKindUser,
-		DisplayName: "Ada Lovelace",
-	}
-}
-
 type fakeIdentityResolver struct {
 	principal authkit.Principal
 	err       error
