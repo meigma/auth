@@ -15,3 +15,10 @@ packages:
           pkgname: authkitmocks
           dir: mocks/authkit
           filename: principal_action_resolver.go
+      PrincipalResolver:
+        config:
+          template: testify
+          structname: PrincipalResolver
+          pkgname: authkitmocks
+          dir: mocks/authkit
+          filename: principal_resolver.go

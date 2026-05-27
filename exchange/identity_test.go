@@ -7,15 +7,17 @@ import (
 	"time"
 
 	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/mock"
 	"github.com/stretchr/testify/require"
 
 	"github.com/meigma/authkit"
 	"github.com/meigma/authkit/access/jwt"
 	"github.com/meigma/authkit/exchange"
+	authkitmocks "github.com/meigma/authkit/mocks/authkit"
 )
 
 func TestNewIdentityExchangerValidatesDependencies(t *testing.T) {
-	resolver := fakeIdentityResolver{}
+	resolver := authkitmocks.NewPrincipalResolver(t)
 	accessTokens := fakeAccessTokenIssuer{}
 
 	tests := []struct {
@@ -55,10 +57,10 @@ func TestIdentityExchangerExchangesResolvedIdentityForAccessJWT(t *testing.T) {
 		JWT:         "access.jwt",
 		ExpiresAt:   fixedTime().Add(time.Hour),
 	}
+	resolver := authkitmocks.NewPrincipalResolver(t)
+	resolver.EXPECT().ResolveIdentity(mock.Anything, identity).Return(&principal, nil)
 	exchanger := newIdentityExchanger(t, exchange.IdentityOptions{
-		Resolver: fakeIdentityResolver{
-			principal: principal,
-		},
+		Resolver: resolver,
 		AccessTokens: fakeAccessTokenIssuer{
 			token: accessToken,
 		},
@@ -75,10 +77,12 @@ func TestIdentityExchangerExchangesResolvedIdentityForAccessJWT(t *testing.T) {
 }
 
 func TestIdentityExchangerPassesThroughUnresolvedIdentity(t *testing.T) {
+	resolver := authkitmocks.NewPrincipalResolver(t)
+	resolver.EXPECT().
+		ResolveIdentity(mock.Anything, mock.Anything).
+		Return(nil, authkit.ErrUnresolvedIdentity)
 	exchanger := newIdentityExchanger(t, exchange.IdentityOptions{
-		Resolver: fakeIdentityResolver{
-			err: authkit.ErrUnresolvedIdentity,
-		},
+		Resolver:     resolver,
 		AccessTokens: fakeAccessTokenIssuer{},
 	})
 
@@ -94,31 +98,40 @@ func TestIdentityExchangerPassesThroughUnresolvedIdentity(t *testing.T) {
 func TestIdentityExchangerWrapsInternalFailures(t *testing.T) {
 	resolverErr := errors.New("resolver failed")
 	issuerErr := errors.New("issuer failed")
+	principal := testExchangePrincipal()
 
 	tests := []struct {
-		name string
-		opts exchange.IdentityOptions
-		want error
+		name      string
+		setupOpts func(t *testing.T) exchange.IdentityOptions
+		want      error
 	}{
 		{
 			name: "resolver failure",
-			opts: exchange.IdentityOptions{
-				Resolver: fakeIdentityResolver{
-					err: resolverErr,
-				},
-				AccessTokens: fakeAccessTokenIssuer{},
+			setupOpts: func(t *testing.T) exchange.IdentityOptions {
+				t.Helper()
+				resolver := authkitmocks.NewPrincipalResolver(t)
+				resolver.EXPECT().
+					ResolveIdentity(mock.Anything, mock.Anything).
+					Return(nil, resolverErr)
+				return exchange.IdentityOptions{
+					Resolver:     resolver,
+					AccessTokens: fakeAccessTokenIssuer{},
+				}
 			},
 			want: resolverErr,
 		},
 		{
 			name: "issuer failure",
-			opts: exchange.IdentityOptions{
-				Resolver: fakeIdentityResolver{
-					principal: testExchangePrincipal(),
-				},
-				AccessTokens: fakeAccessTokenIssuer{
-					err: issuerErr,
-				},
+			setupOpts: func(t *testing.T) exchange.IdentityOptions {
+				t.Helper()
+				resolver := authkitmocks.NewPrincipalResolver(t)
+				resolver.EXPECT().
+					ResolveIdentity(mock.Anything, mock.Anything).
+					Return(&principal, nil)
+				return exchange.IdentityOptions{
+					Resolver:     resolver,
+					AccessTokens: fakeAccessTokenIssuer{err: issuerErr},
+				}
 			},
 			want: issuerErr,
 		},
@@ -126,7 +139,7 @@ func TestIdentityExchangerWrapsInternalFailures(t *testing.T) {
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			exchanger := newIdentityExchanger(t, tt.opts)
+			exchanger := newIdentityExchanger(t, tt.setupOpts(t))
 
 			result, err := exchanger.Exchange(context.Background(), exchange.IdentityRequest{
 				Identity: testExchangeIdentity(),
@@ -141,7 +154,7 @@ func TestIdentityExchangerWrapsInternalFailures(t *testing.T) {
 
 func TestIdentityExchangerPassesThroughContextErrors(t *testing.T) {
 	exchanger := newIdentityExchanger(t, exchange.IdentityOptions{
-		Resolver:     fakeIdentityResolver{},
+		Resolver:     authkitmocks.NewPrincipalResolver(t),
 		AccessTokens: fakeAccessTokenIssuer{},
 	})
 	ctx, cancel := context.WithCancel(context.Background())
@@ -154,20 +167,4 @@ func TestIdentityExchangerPassesThroughContextErrors(t *testing.T) {
 	require.ErrorIs(t, err, context.Canceled)
 	require.NotErrorIs(t, err, authkit.ErrInternal)
 	assert.Empty(t, result)
-}
-
-type fakeIdentityResolver struct {
-	principal authkit.Principal
-	err       error
-}
-
-func (f fakeIdentityResolver) ResolveIdentity(
-	context.Context,
-	authkit.Identity,
-) (*authkit.Principal, error) {
-	if f.err != nil {
-		return nil, f.err
-	}
-
-	return &f.principal, nil
 }
