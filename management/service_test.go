@@ -10,8 +10,8 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/meigma/authkit"
-	"github.com/meigma/authkit/proof/apikey"
 	"github.com/meigma/authkit/management"
+	"github.com/meigma/authkit/proof/apikey"
 	"github.com/meigma/authkit/store/memory"
 )
 

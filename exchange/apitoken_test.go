@@ -11,9 +11,9 @@ import (
 
 	"github.com/meigma/authkit"
 	"github.com/meigma/authkit/access/jwt"
-	"github.com/meigma/authkit/proof/apikey"
 	"github.com/meigma/authkit/exchange"
 	"github.com/meigma/authkit/internal/authtest"
+	"github.com/meigma/authkit/proof/apikey"
 	"github.com/meigma/authkit/store/memory"
 )
 
