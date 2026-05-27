@@ -105,7 +105,7 @@ func bearerToken(req *http.Request) (string, error) {
 }
 
 // unauthenticated wraps reason with authkit.ErrUnauthenticated so callers can recognise the
-// failure via errors.Is.
+// failure via [errors.Is].
 func unauthenticated(reason string) error {
 	return fmt.Errorf("%w: %s", authkit.ErrUnauthenticated, reason)
 }

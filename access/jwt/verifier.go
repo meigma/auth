@@ -188,7 +188,7 @@ func (v *Verifier) verifiedToken(token jwxjwt.Token) (VerifiedToken, error) {
 }
 
 // unauthenticated wraps reason with authkit.ErrUnauthenticated so callers can recognise the failure
-// via errors.Is.
+// via [errors.Is].
 func unauthenticated(reason string) error {
 	return fmt.Errorf("%w: %s", authkit.ErrUnauthenticated, reason)
 }
