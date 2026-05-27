@@ -2,14 +2,19 @@ package auth_test
 
 import (
 	"context"
+	"fmt"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/mock"
 	"github.com/stretchr/testify/require"
 
 	"github.com/meigma/authkit"
 	"github.com/meigma/authkit/http/auth"
+	authkitmocks "github.com/meigma/authkit/mocks/authkit"
 )
+
+const testAuthenticatorName = "test"
 
 func newMiddleware(t *testing.T, pipeline *authkit.Pipeline) *auth.Middleware {
 	t.Helper()
@@ -20,25 +25,16 @@ func newMiddleware(t *testing.T, pipeline *authkit.Pipeline) *auth.Middleware {
 	return middleware
 }
 
-func newTestPipeline(t *testing.T, decision authkit.Decision) *authkit.Pipeline {
-	t.Helper()
-
-	return newTestPipelineWithAuthorizer(t, testAuthorizer{
-		can: func(context.Context, authkit.AuthorizationCheck) (authkit.Decision, error) {
-			return decision, nil
-		},
-	})
-}
-
+// newTestPipelineWithAuthorizer composes a pipeline with an allow-everything principal
+// authenticator and the supplied authorizer.
 func newTestPipelineWithAuthorizer(t *testing.T, authorizer authkit.Authorizer) *authkit.Pipeline {
 	t.Helper()
 
-	return newTestPipelineWithOptions(t, authkit.PipelineOptions{
-		PrincipalAuthenticators: []authkit.PrincipalAuthenticator{allowPrincipalAuthenticator()},
-		Authorizer:              authorizer,
-	})
+	return newTestPipelineWithPrincipalAuthenticator(t, newAllowPrincipalAuthenticator(t), authorizer)
 }
 
+// newTestPipelineWithPrincipalAuthenticator composes a pipeline from the supplied authenticator
+// and authorizer.
 func newTestPipelineWithPrincipalAuthenticator(
 	t *testing.T,
 	authenticator authkit.PrincipalAuthenticator,
@@ -46,19 +42,55 @@ func newTestPipelineWithPrincipalAuthenticator(
 ) *authkit.Pipeline {
 	t.Helper()
 
-	return newTestPipelineWithOptions(t, authkit.PipelineOptions{
+	pipeline, err := authkit.NewPipeline(authkit.PipelineOptions{
 		PrincipalAuthenticators: []authkit.PrincipalAuthenticator{authenticator},
 		Authorizer:              authorizer,
 	})
-}
-
-func newTestPipelineWithOptions(t *testing.T, opts authkit.PipelineOptions) *authkit.Pipeline {
-	t.Helper()
-
-	pipeline, err := authkit.NewPipeline(opts)
 	require.NoError(t, err)
 
 	return pipeline
+}
+
+// newAllowPrincipalAuthenticator returns a mock authenticator that accepts every request and
+// returns testPrincipal().
+func newAllowPrincipalAuthenticator(t *testing.T) *authkitmocks.PrincipalAuthenticator {
+	t.Helper()
+
+	authenticator := authkitmocks.NewPrincipalAuthenticator(t)
+	authenticator.EXPECT().Name().Return(testAuthenticatorName)
+	authenticator.EXPECT().
+		AuthenticatePrincipal(mock.Anything, mock.Anything).
+		Return(&authkit.PrincipalAuthentication{Principal: testPrincipal()}, nil)
+
+	return authenticator
+}
+
+// newDenyPrincipalAuthenticator returns a mock authenticator that wraps ErrUnauthenticated. The
+// pipeline does not call Name() on the ErrUnauthenticated path, so Name() is not expected.
+func newDenyPrincipalAuthenticator(t *testing.T) *authkitmocks.PrincipalAuthenticator {
+	t.Helper()
+
+	authenticator := authkitmocks.NewPrincipalAuthenticator(t)
+	authenticator.EXPECT().
+		AuthenticatePrincipal(mock.Anything, mock.Anything).
+		Return(nil, fmt.Errorf("%w: credential missing", authkit.ErrUnauthenticated))
+
+	return authenticator
+}
+
+// newFailingPrincipalAuthenticator returns a mock authenticator whose AuthenticatePrincipal call
+// returns err. The pipeline wraps the failure with Name() in the ErrInternal message, so Name()
+// is expected to be called.
+func newFailingPrincipalAuthenticator(t *testing.T, err error) *authkitmocks.PrincipalAuthenticator {
+	t.Helper()
+
+	authenticator := authkitmocks.NewPrincipalAuthenticator(t)
+	authenticator.EXPECT().Name().Return(testAuthenticatorName)
+	authenticator.EXPECT().
+		AuthenticatePrincipal(mock.Anything, mock.Anything).
+		Return(nil, err)
+
+	return authenticator
 }
 
 func assertAuthenticationContext(ctx context.Context, t *testing.T) {
@@ -75,7 +107,7 @@ func assertAuthenticationContext(ctx context.Context, t *testing.T) {
 
 func testAuthentication() authkit.Authentication {
 	return authkit.Authentication{
-		AuthenticatorName: "test",
+		AuthenticatorName: testAuthenticatorName,
 		Principal:         testPrincipal(),
 	}
 }

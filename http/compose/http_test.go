@@ -3,78 +3,97 @@ package compose_test
 import (
 	"context"
 	"errors"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/mock"
 	"github.com/stretchr/testify/require"
 
 	"github.com/meigma/authkit"
 	"github.com/meigma/authkit/access/jwt"
 	"github.com/meigma/authkit/http/auth"
 	"github.com/meigma/authkit/http/compose"
+	authkitmocks "github.com/meigma/authkit/mocks/authkit"
 	"github.com/meigma/authkit/store/memory"
 )
 
 func TestNewHTTPValidatesInputs(t *testing.T) {
 	boom := errors.New("boom")
 	tests := []struct {
-		name    string
-		options compose.HTTPOptions
-		want    string
-		wantIs  error
+		name      string
+		setupOpts func(t *testing.T) compose.HTTPOptions
+		want      string
+		wantIs    error
 	}{
 		{
 			name: "requires at least one principal authenticator",
-			options: compose.HTTPOptions{
-				Authorizer: testAuthorizer{},
+			setupOpts: func(t *testing.T) compose.HTTPOptions {
+				t.Helper()
+				return compose.HTTPOptions{
+					Authorizer: authkitmocks.NewAuthorizer(t),
+				}
 			},
 			want: "compose: at least one principal authenticator is required",
 		},
 		{
 			name: "rejects nil principal authenticator spec",
-			options: compose.HTTPOptions{
-				PrincipalAuthenticators: []compose.PrincipalAuthenticatorSpec{nil},
-				Authorizer:              testAuthorizer{},
+			setupOpts: func(t *testing.T) compose.HTTPOptions {
+				t.Helper()
+				return compose.HTTPOptions{
+					PrincipalAuthenticators: []compose.PrincipalAuthenticatorSpec{nil},
+					Authorizer:              authkitmocks.NewAuthorizer(t),
+				}
 			},
 			want: "compose: principal authenticator spec 0 is required",
 		},
 		{
 			name: "wraps principal authenticator build errors",
-			options: compose.HTTPOptions{
-				PrincipalAuthenticators: []compose.PrincipalAuthenticatorSpec{
-					func() (authkit.PrincipalAuthenticator, error) {
-						return nil, boom
+			setupOpts: func(t *testing.T) compose.HTTPOptions {
+				t.Helper()
+				return compose.HTTPOptions{
+					PrincipalAuthenticators: []compose.PrincipalAuthenticatorSpec{
+						func() (authkit.PrincipalAuthenticator, error) {
+							return nil, boom
+						},
 					},
-				},
-				Authorizer: testAuthorizer{},
+					Authorizer: authkitmocks.NewAuthorizer(t),
+				}
 			},
 			want:   "compose: build principal authenticator 0: boom",
 			wantIs: boom,
 		},
 		{
 			name: "rejects nil built principal authenticator",
-			options: compose.HTTPOptions{
-				PrincipalAuthenticators: []compose.PrincipalAuthenticatorSpec{
-					func() (authkit.PrincipalAuthenticator, error) {
-						var authenticator authkit.PrincipalAuthenticator
+			setupOpts: func(t *testing.T) compose.HTTPOptions {
+				t.Helper()
+				return compose.HTTPOptions{
+					PrincipalAuthenticators: []compose.PrincipalAuthenticatorSpec{
+						func() (authkit.PrincipalAuthenticator, error) {
+							var authenticator authkit.PrincipalAuthenticator
 
-						return authenticator, nil
+							return authenticator, nil
+						},
 					},
-				},
-				Authorizer: testAuthorizer{},
+					Authorizer: authkitmocks.NewAuthorizer(t),
+				}
 			},
 			want: "compose: principal authenticator 0 built nil authenticator",
 		},
 		{
 			name: "wraps missing authorizer error",
-			options: compose.HTTPOptions{
-				PrincipalAuthenticators: []compose.PrincipalAuthenticatorSpec{
-					func() (authkit.PrincipalAuthenticator, error) {
-						return newTestPrincipalAuthenticator("test", true), nil
+			setupOpts: func(t *testing.T) compose.HTTPOptions {
+				t.Helper()
+				authenticator := authkitmocks.NewPrincipalAuthenticator(t)
+				return compose.HTTPOptions{
+					PrincipalAuthenticators: []compose.PrincipalAuthenticatorSpec{
+						func() (authkit.PrincipalAuthenticator, error) {
+							return authenticator, nil
+						},
 					},
-				},
+				}
 			},
 			want: "compose: create pipeline: authkit: authorizer is required",
 		},
@@ -82,7 +101,7 @@ func TestNewHTTPValidatesInputs(t *testing.T) {
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			_, err := compose.NewHTTP(tt.options)
+			_, err := compose.NewHTTP(tt.setupOpts(t))
 
 			require.Error(t, err)
 			assert.Contains(t, err.Error(), tt.want)
@@ -110,7 +129,7 @@ func TestNewHTTPWithAccessJWTAuthenticatesPrincipals(t *testing.T) {
 		PrincipalAuthenticators: []compose.PrincipalAuthenticatorSpec{
 			compose.AccessJWT(verifier, store),
 		},
-		Authorizer: testAuthorizer{},
+		Authorizer: authkitmocks.NewAuthorizer(t),
 	})
 	require.NoError(t, err)
 
@@ -121,8 +140,24 @@ func TestNewHTTPWithAccessJWTAuthenticatesPrincipals(t *testing.T) {
 }
 
 func TestNewHTTPPreservesPrincipalAuthenticatorOrder(t *testing.T) {
-	first := newTestPrincipalAuthenticator("first", false)
-	second := newTestPrincipalAuthenticator("second", true)
+	first := authkitmocks.NewPrincipalAuthenticator(t)
+	first.EXPECT().
+		AuthenticatePrincipal(mock.Anything, mock.Anything).
+		Return(nil, fmt.Errorf("%w: first denies", authkit.ErrUnauthenticated)).
+		Once()
+
+	second := authkitmocks.NewPrincipalAuthenticator(t)
+	second.EXPECT().Name().Return("second")
+	second.EXPECT().
+		AuthenticatePrincipal(mock.Anything, mock.Anything).
+		Return(&authkit.PrincipalAuthentication{
+			Principal: authkit.Principal{
+				ID:   "principal_second",
+				Kind: authkit.PrincipalKindService,
+			},
+		}, nil).
+		Once()
+
 	kit, err := compose.NewHTTP(compose.HTTPOptions{
 		PrincipalAuthenticators: []compose.PrincipalAuthenticatorSpec{
 			func() (authkit.PrincipalAuthenticator, error) {
@@ -132,7 +167,7 @@ func TestNewHTTPPreservesPrincipalAuthenticatorOrder(t *testing.T) {
 				return second, nil
 			},
 		},
-		Authorizer: testAuthorizer{},
+		Authorizer: authkitmocks.NewAuthorizer(t),
 	})
 	require.NoError(t, err)
 
@@ -144,18 +179,27 @@ func TestNewHTTPPreservesPrincipalAuthenticatorOrder(t *testing.T) {
 	require.NoError(t, err)
 	assert.Equal(t, "second", authentication.AuthenticatorName)
 	assert.Equal(t, "principal_second", authentication.Principal.ID)
-	assert.Equal(t, 1, first.calls)
-	assert.Equal(t, 1, second.calls)
 }
 
 func TestNewHTTPReturnsUsableMiddleware(t *testing.T) {
+	authenticator := authkitmocks.NewPrincipalAuthenticator(t)
+	authenticator.EXPECT().Name().Return("test")
+	authenticator.EXPECT().
+		AuthenticatePrincipal(mock.Anything, mock.Anything).
+		Return(&authkit.PrincipalAuthentication{
+			Principal: authkit.Principal{
+				ID:   "principal_test",
+				Kind: authkit.PrincipalKindService,
+			},
+		}, nil)
+
 	kit, err := compose.NewHTTP(compose.HTTPOptions{
 		PrincipalAuthenticators: []compose.PrincipalAuthenticatorSpec{
 			func() (authkit.PrincipalAuthenticator, error) {
-				return newTestPrincipalAuthenticator("test", true), nil
+				return authenticator, nil
 			},
 		},
-		Authorizer: testAuthorizer{},
+		Authorizer: authkitmocks.NewAuthorizer(t),
 	})
 	require.NoError(t, err)
 
@@ -176,13 +220,18 @@ func TestNewHTTPReturnsUsableMiddleware(t *testing.T) {
 }
 
 func TestNewHTTPAppliesMiddlewareOptions(t *testing.T) {
+	authenticator := authkitmocks.NewPrincipalAuthenticator(t)
+	authenticator.EXPECT().
+		AuthenticatePrincipal(mock.Anything, mock.Anything).
+		Return(nil, fmt.Errorf("%w: deny", authkit.ErrUnauthenticated))
+
 	kit, err := compose.NewHTTP(compose.HTTPOptions{
 		PrincipalAuthenticators: []compose.PrincipalAuthenticatorSpec{
 			func() (authkit.PrincipalAuthenticator, error) {
-				return newTestPrincipalAuthenticator("test", false), nil
+				return authenticator, nil
 			},
 		},
-		Authorizer: testAuthorizer{},
+		Authorizer: authkitmocks.NewAuthorizer(t),
 		MiddlewareOptions: []auth.Option{
 			auth.WithErrorRenderer(func(w http.ResponseWriter, _ *http.Request, _ error) {
 				http.Error(w, "custom auth error", http.StatusTeapot)
@@ -227,45 +276,11 @@ func TestAccessJWTSpecWrapsConstructorErrors(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			_, err := compose.NewHTTP(compose.HTTPOptions{
 				PrincipalAuthenticators: []compose.PrincipalAuthenticatorSpec{tt.spec},
-				Authorizer:              testAuthorizer{},
+				Authorizer:              authkitmocks.NewAuthorizer(t),
 			})
 
 			require.Error(t, err)
 			assert.Contains(t, err.Error(), tt.want)
 		})
 	}
-}
-
-type testPrincipalAuthenticator struct {
-	name        string
-	accepted    bool
-	calls       int
-	principalID string
-}
-
-func (a *testPrincipalAuthenticator) Name() string {
-	return a.name
-}
-
-func (a *testPrincipalAuthenticator) AuthenticatePrincipal(
-	_ context.Context,
-	_ *http.Request,
-) (*authkit.PrincipalAuthentication, error) {
-	a.calls++
-	if !a.accepted {
-		return nil, authkit.ErrUnauthenticated
-	}
-
-	return &authkit.PrincipalAuthentication{
-		Principal: authkit.Principal{
-			ID:   a.principalID,
-			Kind: authkit.PrincipalKindService,
-		},
-	}, nil
-}
-
-type testAuthorizer struct{}
-
-func (a testAuthorizer) Can(_ context.Context, _ authkit.AuthorizationCheck) (authkit.Decision, error) {
-	return authkit.Decision{Allowed: true}, nil
 }

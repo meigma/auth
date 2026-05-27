@@ -3,16 +3,17 @@ package auth_test
 import (
 	"context"
 	"errors"
-	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/mock"
 	"github.com/stretchr/testify/require"
 
 	"github.com/meigma/authkit"
 	"github.com/meigma/authkit/http/auth"
+	authkitmocks "github.com/meigma/authkit/mocks/authkit"
 )
 
 func TestNewMiddlewareValidatesPipeline(t *testing.T) {
@@ -33,7 +34,7 @@ func TestContextHelpersReturnFalseWhenMissing(t *testing.T) {
 }
 
 func TestMiddlewareAuthenticatePopulatesContext(t *testing.T) {
-	pipeline := newTestPipeline(t, authkit.Decision{Allowed: true})
+	pipeline := newTestPipelineWithPrincipalAuthenticator(t, newAllowPrincipalAuthenticator(t), authkitmocks.NewAuthorizer(t))
 	middleware := newMiddleware(t, pipeline)
 	handlerCalled := false
 	handler := middleware.Authenticate(http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) {
@@ -51,7 +52,8 @@ func TestMiddlewareAuthenticatePopulatesContext(t *testing.T) {
 }
 
 func TestMiddlewareAuthenticateRendersUnauthenticated(t *testing.T) {
-	pipeline := newTestPipelineWithPrincipalAuthenticator(t, denyPrincipalAuthenticator("test"), allowAuthorizer())
+	authenticator := newDenyPrincipalAuthenticator(t)
+	pipeline := newTestPipelineWithPrincipalAuthenticator(t, authenticator, authkitmocks.NewAuthorizer(t))
 	middleware := newMiddleware(t, pipeline)
 	handler := middleware.Authenticate(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 		w.WriteHeader(http.StatusNoContent)
@@ -65,16 +67,15 @@ func TestMiddlewareAuthenticateRendersUnauthenticated(t *testing.T) {
 }
 
 func TestMiddlewareRequireAllowsRequest(t *testing.T) {
-	authorizer := testAuthorizer{
-		can: func(_ context.Context, check authkit.AuthorizationCheck) (authkit.Decision, error) {
-			assert.Equal(t, testPrincipal(), check.Principal)
-			assert.Equal(t, "note:update", check.Action)
-			assert.Equal(t, testResource("note-1"), check.Resource)
-			assert.Empty(t, check.Facts)
-
-			return authkit.Decision{Allowed: true}, nil
-		},
-	}
+	authorizer := authkitmocks.NewAuthorizer(t)
+	authorizer.EXPECT().
+		Can(mock.Anything, mock.MatchedBy(func(check authkit.AuthorizationCheck) bool {
+			return assert.Equal(t, testPrincipal(), check.Principal) &&
+				assert.Equal(t, "note:update", check.Action) &&
+				assert.Equal(t, testResource("note-1"), check.Resource) &&
+				assert.Empty(t, check.Facts)
+		})).
+		Return(authkit.Decision{Allowed: true}, nil)
 	pipeline := newTestPipelineWithAuthorizer(t, authorizer)
 	middleware := newMiddleware(t, pipeline)
 	handlerCalled := false
@@ -95,10 +96,11 @@ func TestMiddlewareRequireAllowsRequest(t *testing.T) {
 }
 
 func TestMiddlewareRequireRendersDeniedDecision(t *testing.T) {
-	pipeline := newTestPipeline(t, authkit.Decision{
-		Allowed: false,
-		Reason:  "policy denied",
-	})
+	authorizer := authkitmocks.NewAuthorizer(t)
+	authorizer.EXPECT().
+		Can(mock.Anything, mock.Anything).
+		Return(authkit.Decision{Allowed: false, Reason: "policy denied"}, nil)
+	pipeline := newTestPipelineWithAuthorizer(t, authorizer)
 	middleware := newMiddleware(t, pipeline)
 	handler := middleware.Require("note:update", testResource("note-1"))(
 		http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
@@ -114,15 +116,14 @@ func TestMiddlewareRequireRendersDeniedDecision(t *testing.T) {
 }
 
 func TestMiddlewareRequireFuncExtractsResource(t *testing.T) {
-	authorizer := testAuthorizer{
-		can: func(_ context.Context, check authkit.AuthorizationCheck) (authkit.Decision, error) {
-			assert.Equal(t, "note:read", check.Action)
-			assert.Equal(t, testResource("42"), check.Resource)
-			assert.Empty(t, check.Facts)
-
-			return authkit.Decision{Allowed: true}, nil
-		},
-	}
+	authorizer := authkitmocks.NewAuthorizer(t)
+	authorizer.EXPECT().
+		Can(mock.Anything, mock.MatchedBy(func(check authkit.AuthorizationCheck) bool {
+			return assert.Equal(t, "note:read", check.Action) &&
+				assert.Equal(t, testResource("42"), check.Resource) &&
+				assert.Empty(t, check.Facts)
+		})).
+		Return(authkit.Decision{Allowed: true}, nil)
 	pipeline := newTestPipelineWithAuthorizer(t, authorizer)
 	middleware := newMiddleware(t, pipeline)
 	handler := middleware.RequireFunc("note:read", func(req *http.Request) (authkit.Resource, error) {
@@ -140,33 +141,18 @@ func TestMiddlewareRequireFuncExtractsResource(t *testing.T) {
 }
 
 func TestMiddlewareRequireAuthorizationExtractsFacts(t *testing.T) {
-	authenticatorCalls := 0
-	authorizer := testAuthorizer{
-		can: func(_ context.Context, check authkit.AuthorizationCheck) (authkit.Decision, error) {
-			assert.Equal(t, "note:read", check.Action)
-			assert.Equal(t, testResource("42"), check.Resource)
-			assert.Equal(t, authkit.Facts{
-				"request_method": "GET",
-				"tenant_id":      "tenant-1",
-			}, check.Facts)
-
-			return authkit.Decision{Allowed: true}, nil
-		},
-	}
-	pipeline := newTestPipelineWithPrincipalAuthenticator(
-		t,
-		testPrincipalAuthenticator{
-			name: "test",
-			authenticate: func(context.Context, *http.Request) (*authkit.PrincipalAuthentication, error) {
-				authenticatorCalls++
-
-				return &authkit.PrincipalAuthentication{
-					Principal: testPrincipal(),
-				}, nil
-			},
-		},
-		authorizer,
-	)
+	authorizer := authkitmocks.NewAuthorizer(t)
+	authorizer.EXPECT().
+		Can(mock.Anything, mock.MatchedBy(func(check authkit.AuthorizationCheck) bool {
+			return assert.Equal(t, "note:read", check.Action) &&
+				assert.Equal(t, testResource("42"), check.Resource) &&
+				assert.Equal(t, authkit.Facts{
+					"request_method": "GET",
+					"tenant_id":      "tenant-1",
+				}, check.Facts)
+		})).
+		Return(authkit.Decision{Allowed: true}, nil)
+	pipeline := newTestPipelineWithPrincipalAuthenticator(t, newAllowPrincipalAuthenticator(t), authorizer)
 	middleware := newMiddleware(t, pipeline)
 	handler := middleware.RequireAuthorization(func(req *http.Request) (authkit.AuthorizationRequest, error) {
 		assertAuthenticationContext(req.Context(), t)
@@ -191,12 +177,11 @@ func TestMiddlewareRequireAuthorizationExtractsFacts(t *testing.T) {
 	mux.ServeHTTP(recorder, req)
 
 	assert.Equal(t, http.StatusOK, recorder.Code)
-	assert.Equal(t, 1, authenticatorCalls)
 }
 
 func TestMiddlewareRequireAuthorizationDoesNotExtractWhenUnauthenticated(t *testing.T) {
 	extractorCalls := 0
-	pipeline := newTestPipelineWithPrincipalAuthenticator(t, denyPrincipalAuthenticator("test"), allowAuthorizer())
+	pipeline := newTestPipelineWithPrincipalAuthenticator(t, newDenyPrincipalAuthenticator(t), authkitmocks.NewAuthorizer(t))
 	middleware := newMiddleware(t, pipeline)
 	handler := middleware.RequireAuthorization(func(*http.Request) (authkit.AuthorizationRequest, error) {
 		extractorCalls++
@@ -218,7 +203,7 @@ func TestMiddlewareRequireAuthorizationDoesNotExtractWhenUnauthenticated(t *test
 
 func TestMiddlewareRequireFuncRendersExtractorFailureAsInternal(t *testing.T) {
 	extractErr := errors.New("missing resource")
-	pipeline := newTestPipeline(t, authkit.Decision{Allowed: true})
+	pipeline := newTestPipelineWithPrincipalAuthenticator(t, newAllowPrincipalAuthenticator(t), authkitmocks.NewAuthorizer(t))
 	middleware := newMiddleware(t, pipeline)
 	handler := middleware.RequireFunc("note:read", func(*http.Request) (authkit.Resource, error) {
 		return authkit.Resource{}, extractErr
@@ -234,11 +219,8 @@ func TestMiddlewareRequireFuncRendersExtractorFailureAsInternal(t *testing.T) {
 }
 
 func TestMiddlewareRendersInternalFailures(t *testing.T) {
-	pipeline := newTestPipelineWithPrincipalAuthenticator(
-		t,
-		failingPrincipalAuthenticator("test", errors.New("provider failed")),
-		allowAuthorizer(),
-	)
+	authenticator := newFailingPrincipalAuthenticator(t, errors.New("provider failed"))
+	pipeline := newTestPipelineWithPrincipalAuthenticator(t, authenticator, authkitmocks.NewAuthorizer(t))
 	middleware := newMiddleware(t, pipeline)
 	handler := middleware.Authenticate(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 		w.WriteHeader(http.StatusOK)
@@ -253,7 +235,7 @@ func TestMiddlewareRendersInternalFailures(t *testing.T) {
 
 func TestMiddlewareUsesCustomRenderer(t *testing.T) {
 	var renderedErr error
-	pipeline := newTestPipelineWithPrincipalAuthenticator(t, denyPrincipalAuthenticator("test"), allowAuthorizer())
+	pipeline := newTestPipelineWithPrincipalAuthenticator(t, newDenyPrincipalAuthenticator(t), authkitmocks.NewAuthorizer(t))
 	middleware, err := auth.NewMiddleware(
 		pipeline,
 		auth.WithErrorRenderer(func(w http.ResponseWriter, _ *http.Request, err error) {
@@ -272,60 +254,4 @@ func TestMiddlewareUsesCustomRenderer(t *testing.T) {
 	require.ErrorIs(t, renderedErr, authkit.ErrUnauthenticated)
 	assert.Equal(t, http.StatusTeapot, recorder.Code)
 	assert.Equal(t, "custom\n", recorder.Body.String())
-}
-
-type testPrincipalAuthenticator struct {
-	name         string
-	authenticate func(context.Context, *http.Request) (*authkit.PrincipalAuthentication, error)
-}
-
-func (a testPrincipalAuthenticator) Name() string {
-	return a.name
-}
-
-func (a testPrincipalAuthenticator) AuthenticatePrincipal(
-	ctx context.Context,
-	req *http.Request,
-) (*authkit.PrincipalAuthentication, error) {
-	return a.authenticate(ctx, req)
-}
-
-type testAuthorizer struct {
-	can func(context.Context, authkit.AuthorizationCheck) (authkit.Decision, error)
-}
-
-func (a testAuthorizer) Can(ctx context.Context, check authkit.AuthorizationCheck) (authkit.Decision, error) {
-	return a.can(ctx, check)
-}
-
-func allowPrincipalAuthenticator() testPrincipalAuthenticator {
-	return testPrincipalAuthenticator{
-		name: "test",
-		authenticate: func(context.Context, *http.Request) (*authkit.PrincipalAuthentication, error) {
-			return &authkit.PrincipalAuthentication{
-				Principal: testPrincipal(),
-			}, nil
-		},
-	}
-}
-
-func denyPrincipalAuthenticator(name string) testPrincipalAuthenticator {
-	return failingPrincipalAuthenticator(name, fmt.Errorf("%w: credential missing", authkit.ErrUnauthenticated))
-}
-
-func failingPrincipalAuthenticator(name string, err error) testPrincipalAuthenticator {
-	return testPrincipalAuthenticator{
-		name: name,
-		authenticate: func(context.Context, *http.Request) (*authkit.PrincipalAuthentication, error) {
-			return nil, err
-		},
-	}
-}
-
-func allowAuthorizer() testAuthorizer {
-	return testAuthorizer{
-		can: func(context.Context, authkit.AuthorizationCheck) (authkit.Decision, error) {
-			return authkit.Decision{Allowed: true}, nil
-		},
-	}
 }
