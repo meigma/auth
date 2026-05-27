@@ -7,24 +7,19 @@ import (
 	"time"
 
 	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/mock"
 	"github.com/stretchr/testify/require"
 
 	"github.com/meigma/authkit"
-	"github.com/meigma/authkit/access/jwt"
 	"github.com/meigma/authkit/exchange"
-	"github.com/meigma/authkit/internal/authtest"
+	authkitmocks "github.com/meigma/authkit/mocks/authkit"
 	"github.com/meigma/authkit/proof/apikey"
 	"github.com/meigma/authkit/store/memory"
 )
 
-const (
-	testPrincipalID = "principal_1"
-	testTokenID     = "access-token-123"
-)
-
 func TestNewAPITokenExchangerValidatesDependencies(t *testing.T) {
 	apiTokens := fakeAPITokenVerifier{}
-	principals := fakePrincipalFinder{}
+	principals := authkitmocks.NewPrincipalFinder(t)
 	accessTokens := fakeAccessTokenIssuer{}
 
 	tests := []struct {
@@ -104,40 +99,11 @@ func TestAPITokenExchangerExchangesTokenForAccessJWT(t *testing.T) {
 	assert.Equal(t, principal.ID, verified.PrincipalID)
 }
 
-func TestAPITokenExchangerDoesNotRequireIdentityLink(t *testing.T) {
-	ctx := context.Background()
-	store := memory.NewStore()
-	principal, err := store.CreatePrincipal(ctx, authkit.CreatePrincipalRequest{
-		Kind:        authkit.PrincipalKindService,
-		DisplayName: "notes service",
-	})
-	require.NoError(t, err)
-	apiTokens, err := apikey.NewService(store, apikey.WithClock(fixedTime))
-	require.NoError(t, err)
-	apiToken, err := apiTokens.IssueToken(ctx, apikey.IssueRequest{
-		PrincipalID: principal.ID,
-		Name:        "bootstrap token",
-		ExpiresAt:   fixedTime().Add(time.Hour),
-	})
-	require.NoError(t, err)
-	accessTokens, _ := newAccessJWTIssuerAndVerifier(t)
-	exchanger := newAPITokenExchanger(t, exchange.APITokenOptions{
-		APITokens:    apiTokens,
-		Principals:   store,
-		AccessTokens: accessTokens,
-	})
-
-	result, err := exchanger.Exchange(ctx, exchange.APITokenRequest{
-		Plaintext: apiToken.Plaintext,
-	})
-
-	require.NoError(t, err)
-	assert.Equal(t, principal.ID, result.Principal.ID)
-}
-
 func TestAPITokenExchangerRejectsMissingPrincipal(t *testing.T) {
-	ctx := context.Background()
-	store := memory.NewStore()
+	principals := authkitmocks.NewPrincipalFinder(t)
+	principals.EXPECT().
+		FindPrincipal(mock.Anything, "missing").
+		Return(authkit.Principal{}, authkit.ErrPrincipalNotFound)
 	accessTokens, _ := newAccessJWTIssuerAndVerifier(t)
 	exchanger := newAPITokenExchanger(t, exchange.APITokenOptions{
 		APITokens: fakeAPITokenVerifier{
@@ -147,11 +113,11 @@ func TestAPITokenExchangerRejectsMissingPrincipal(t *testing.T) {
 				ExpiresAt:   fixedTime().Add(time.Hour),
 			},
 		},
-		Principals:   store,
+		Principals:   principals,
 		AccessTokens: accessTokens,
 	})
 
-	result, err := exchanger.Exchange(ctx, exchange.APITokenRequest{
+	result, err := exchanger.Exchange(context.Background(), exchange.APITokenRequest{
 		Plaintext: "ak_token_secret",
 	})
 
@@ -193,35 +159,39 @@ func TestAPITokenExchangerWrapsInternalFailures(t *testing.T) {
 	}
 
 	tests := []struct {
-		name string
-		opts exchange.APITokenOptions
-		want error
+		name      string
+		setupOpts func(t *testing.T) exchange.APITokenOptions
+		want      error
 	}{
 		{
 			name: "principal finder failure",
-			opts: exchange.APITokenOptions{
-				APITokens: fakeAPITokenVerifier{
-					token: apiToken,
-				},
-				Principals: fakePrincipalFinder{
-					err: storeErr,
-				},
-				AccessTokens: fakeAccessTokenIssuer{},
+			setupOpts: func(t *testing.T) exchange.APITokenOptions {
+				t.Helper()
+				principals := authkitmocks.NewPrincipalFinder(t)
+				principals.EXPECT().
+					FindPrincipal(mock.Anything, testPrincipalID).
+					Return(authkit.Principal{}, storeErr)
+				return exchange.APITokenOptions{
+					APITokens:    fakeAPITokenVerifier{token: apiToken},
+					Principals:   principals,
+					AccessTokens: fakeAccessTokenIssuer{},
+				}
 			},
 			want: storeErr,
 		},
 		{
 			name: "access token issuer failure",
-			opts: exchange.APITokenOptions{
-				APITokens: fakeAPITokenVerifier{
-					token: apiToken,
-				},
-				Principals: fakePrincipalFinder{
-					principal: principal,
-				},
-				AccessTokens: fakeAccessTokenIssuer{
-					err: issuerErr,
-				},
+			setupOpts: func(t *testing.T) exchange.APITokenOptions {
+				t.Helper()
+				principals := authkitmocks.NewPrincipalFinder(t)
+				principals.EXPECT().
+					FindPrincipal(mock.Anything, testPrincipalID).
+					Return(principal, nil)
+				return exchange.APITokenOptions{
+					APITokens:    fakeAPITokenVerifier{token: apiToken},
+					Principals:   principals,
+					AccessTokens: fakeAccessTokenIssuer{err: issuerErr},
+				}
 			},
 			want: issuerErr,
 		},
@@ -229,7 +199,7 @@ func TestAPITokenExchangerWrapsInternalFailures(t *testing.T) {
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			exchanger := newAPITokenExchanger(t, tt.opts)
+			exchanger := newAPITokenExchanger(t, tt.setupOpts(t))
 
 			result, err := exchanger.Exchange(context.Background(), exchange.APITokenRequest{
 				Plaintext: "ak_token_secret",
@@ -245,7 +215,7 @@ func TestAPITokenExchangerWrapsInternalFailures(t *testing.T) {
 func TestAPITokenExchangerPassesThroughContextErrors(t *testing.T) {
 	exchanger := newAPITokenExchanger(t, exchange.APITokenOptions{
 		APITokens:    fakeAPITokenVerifier{},
-		Principals:   fakePrincipalFinder{},
+		Principals:   authkitmocks.NewPrincipalFinder(t),
 		AccessTokens: fakeAccessTokenIssuer{},
 	})
 	ctx, cancel := context.WithCancel(context.Background())
@@ -258,64 +228,4 @@ func TestAPITokenExchangerPassesThroughContextErrors(t *testing.T) {
 	require.ErrorIs(t, err, context.Canceled)
 	require.NotErrorIs(t, err, authkit.ErrInternal)
 	assert.Empty(t, result)
-}
-
-func newAPITokenExchanger(t *testing.T, opts exchange.APITokenOptions) *exchange.APITokenExchanger {
-	t.Helper()
-
-	exchanger, err := exchange.NewAPITokenExchanger(opts)
-	require.NoError(t, err)
-
-	return exchanger
-}
-
-func newAccessJWTIssuerAndVerifier(t *testing.T) (*jwt.Issuer, *jwt.Verifier) {
-	t.Helper()
-
-	return authtest.NewAccessJWTIssuerAndVerifier(
-		t,
-		authtest.WithAccessJWTTokenID(func() (string, error) {
-			return testTokenID, nil
-		}),
-	)
-}
-
-type fakeAPITokenVerifier struct {
-	token apikey.VerifiedToken
-	err   error
-}
-
-func (f fakeAPITokenVerifier) VerifyAPIToken(
-	context.Context,
-	string,
-) (apikey.VerifiedToken, error) {
-	return f.token, f.err
-}
-
-type fakePrincipalFinder struct {
-	principal authkit.Principal
-	err       error
-}
-
-func (f fakePrincipalFinder) FindPrincipal(
-	context.Context,
-	string,
-) (authkit.Principal, error) {
-	return f.principal, f.err
-}
-
-type fakeAccessTokenIssuer struct {
-	token jwt.IssuedToken
-	err   error
-}
-
-func (f fakeAccessTokenIssuer) IssueToken(
-	context.Context,
-	jwt.IssueRequest,
-) (jwt.IssuedToken, error) {
-	return f.token, f.err
-}
-
-func fixedTime() time.Time {
-	return authtest.FixedTime()
 }

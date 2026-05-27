@@ -3,11 +3,49 @@ package exchange
 import (
 	"context"
 	"errors"
-	"fmt"
 
 	"github.com/meigma/authkit"
 	"github.com/meigma/authkit/access/jwt"
+	"github.com/meigma/authkit/proof/apikey"
 )
+
+// APITokenVerifier verifies opaque API tokens and returns their authenticated metadata.
+// Implementations must return authkit.ErrUnauthenticated (directly or wrapped) when plaintext is
+// not a currently valid token; other errors are treated as internal failures.
+type APITokenVerifier interface {
+	// VerifyAPIToken verifies plaintext and returns its authenticated token metadata.
+	VerifyAPIToken(ctx context.Context, plaintext string) (apikey.VerifiedToken, error)
+}
+
+// APITokenOptions configures an APITokenExchanger.
+type APITokenOptions struct {
+	// APITokens verifies opaque API tokens.
+	APITokens APITokenVerifier
+
+	// Principals loads principals authenticated by API tokens.
+	Principals authkit.PrincipalFinder
+
+	// AccessTokens issues authkit access JWTs.
+	AccessTokens AccessTokenIssuer
+}
+
+// APITokenRequest describes an API-token exchange request.
+type APITokenRequest struct {
+	// Plaintext is the opaque API token presented for exchange.
+	Plaintext string
+}
+
+// APITokenResult describes a completed API-token exchange.
+type APITokenResult struct {
+	// APIToken is the verified opaque API token metadata.
+	APIToken apikey.VerifiedToken
+
+	// Principal is the principal authenticated by APIToken.
+	Principal authkit.Principal
+
+	// AccessToken is the authkit access JWT issued for Principal.
+	AccessToken jwt.IssuedToken
+}
 
 // APITokenExchanger exchanges opaque API tokens for authkit access JWTs.
 type APITokenExchanger struct {
@@ -47,6 +85,8 @@ func (e *APITokenExchanger) Exchange(ctx context.Context, req APITokenRequest) (
 	}
 
 	principal, err := e.principals.FindPrincipal(ctx, apiToken.PrincipalID)
+	// Missing principal collapses to the generic unauthenticated response so the API does not
+	// leak whether a specific PrincipalID exists.
 	if errors.Is(err, authkit.ErrPrincipalNotFound) {
 		return APITokenResult{}, unauthenticated("principal not found")
 	}
@@ -66,23 +106,4 @@ func (e *APITokenExchanger) Exchange(ctx context.Context, req APITokenRequest) (
 		Principal:   principal,
 		AccessToken: accessToken,
 	}, nil
-}
-
-func exchangeError(operation string, err error) error {
-	if isContextError(err) {
-		return err
-	}
-	if errors.Is(err, authkit.ErrUnauthenticated) || errors.Is(err, authkit.ErrUnresolvedIdentity) {
-		return err
-	}
-
-	return fmt.Errorf("%w: %s: %w", authkit.ErrInternal, operation, err)
-}
-
-func unauthenticated(reason string) error {
-	return fmt.Errorf("%w: %s", authkit.ErrUnauthenticated, reason)
-}
-
-func isContextError(err error) bool {
-	return errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded)
 }
