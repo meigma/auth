@@ -34,7 +34,11 @@ func TestContextHelpersReturnFalseWhenMissing(t *testing.T) {
 }
 
 func TestMiddlewareAuthenticatePopulatesContext(t *testing.T) {
-	pipeline := newTestPipelineWithPrincipalAuthenticator(t, newAllowPrincipalAuthenticator(t), authkitmocks.NewAuthorizer(t))
+	pipeline := newTestPipelineWithPrincipalAuthenticator(
+		t,
+		newAllowPrincipalAuthenticator(t),
+		authkitmocks.NewAuthorizer(t),
+	)
 	middleware := newMiddleware(t, pipeline)
 	handlerCalled := false
 	handler := middleware.Authenticate(http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) {
@@ -181,7 +185,11 @@ func TestMiddlewareRequireAuthorizationExtractsFacts(t *testing.T) {
 
 func TestMiddlewareRequireAuthorizationDoesNotExtractWhenUnauthenticated(t *testing.T) {
 	extractorCalls := 0
-	pipeline := newTestPipelineWithPrincipalAuthenticator(t, newDenyPrincipalAuthenticator(t), authkitmocks.NewAuthorizer(t))
+	pipeline := newTestPipelineWithPrincipalAuthenticator(
+		t,
+		newDenyPrincipalAuthenticator(t),
+		authkitmocks.NewAuthorizer(t),
+	)
 	middleware := newMiddleware(t, pipeline)
 	handler := middleware.RequireAuthorization(func(*http.Request) (authkit.AuthorizationRequest, error) {
 		extractorCalls++
@@ -203,7 +211,11 @@ func TestMiddlewareRequireAuthorizationDoesNotExtractWhenUnauthenticated(t *test
 
 func TestMiddlewareRequireFuncRendersExtractorFailureAsInternal(t *testing.T) {
 	extractErr := errors.New("missing resource")
-	pipeline := newTestPipelineWithPrincipalAuthenticator(t, newAllowPrincipalAuthenticator(t), authkitmocks.NewAuthorizer(t))
+	pipeline := newTestPipelineWithPrincipalAuthenticator(
+		t,
+		newAllowPrincipalAuthenticator(t),
+		authkitmocks.NewAuthorizer(t),
+	)
 	middleware := newMiddleware(t, pipeline)
 	handler := middleware.RequireFunc("note:read", func(*http.Request) (authkit.Resource, error) {
 		return authkit.Resource{}, extractErr
@@ -235,7 +247,11 @@ func TestMiddlewareRendersInternalFailures(t *testing.T) {
 
 func TestMiddlewareUsesCustomRenderer(t *testing.T) {
 	var renderedErr error
-	pipeline := newTestPipelineWithPrincipalAuthenticator(t, newDenyPrincipalAuthenticator(t), authkitmocks.NewAuthorizer(t))
+	pipeline := newTestPipelineWithPrincipalAuthenticator(
+		t,
+		newDenyPrincipalAuthenticator(t),
+		authkitmocks.NewAuthorizer(t),
+	)
 	middleware, err := auth.NewMiddleware(
 		pipeline,
 		auth.WithErrorRenderer(func(w http.ResponseWriter, _ *http.Request, err error) {
