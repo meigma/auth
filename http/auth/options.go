@@ -1,4 +1,4 @@
-package httpauth
+package auth
 
 type options struct {
 	renderer ErrorRenderer

@@ -9,7 +9,7 @@ import (
 	"strings"
 
 	"github.com/meigma/authkit"
-	"github.com/meigma/authkit/httpauth"
+	"github.com/meigma/authkit/http/auth"
 	"github.com/meigma/authkit/testkit/internal/authflow"
 	"github.com/meigma/authkit/testkit/internal/paste"
 )
@@ -354,7 +354,7 @@ func (s *Server) authenticationFromRequest(
 	w http.ResponseWriter,
 	req *http.Request,
 ) (authkit.Authentication, bool) {
-	authentication, ok := httpauth.AuthenticationFromContext(req.Context())
+	authentication, ok := auth.AuthenticationFromContext(req.Context())
 	if !ok {
 		s.renderError(w, http.StatusInternalServerError, "Authentication context is missing.")
 

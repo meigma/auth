@@ -13,7 +13,7 @@ import (
 	"github.com/meigma/authkit"
 	"github.com/meigma/authkit/access/jwt"
 	"github.com/meigma/authkit/access/middleware"
-	"github.com/meigma/authkit/httpauth"
+	"github.com/meigma/authkit/http/auth"
 	"github.com/meigma/authkit/internal/authtest"
 	"github.com/meigma/authkit/authz/role"
 	"github.com/meigma/authkit/store/memory"
@@ -156,7 +156,7 @@ func TestAuthorizerAllowsHTTPMiddlewareThroughAccessJWT(t *testing.T) {
 		Authorizer:              authorizer,
 	})
 	require.NoError(t, err)
-	middleware, err := httpauth.NewMiddleware(pipeline)
+	middleware, err := auth.NewMiddleware(pipeline)
 	require.NoError(t, err)
 	handler := middleware.RequireFunc(testAction, func(req *http.Request) (authkit.Resource, error) {
 		return authkit.Resource{

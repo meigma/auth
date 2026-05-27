@@ -12,8 +12,8 @@ import (
 
 	"github.com/meigma/authkit"
 	"github.com/meigma/authkit/access/jwt"
-	"github.com/meigma/authkit/compose"
-	"github.com/meigma/authkit/httpauth"
+	"github.com/meigma/authkit/http/compose"
+	"github.com/meigma/authkit/http/auth"
 	"github.com/meigma/authkit/internal/authtest"
 	"github.com/meigma/authkit/store/memory"
 )
@@ -163,7 +163,7 @@ func TestNewHTTPReturnsUsableMiddleware(t *testing.T) {
 	var principal authkit.Principal
 	var ok bool
 	handler := kit.Middleware.Authenticate(http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) {
-		principal, ok = httpauth.PrincipalFromContext(req.Context())
+		principal, ok = auth.PrincipalFromContext(req.Context())
 
 		_, _ = w.Write([]byte(principal.ID))
 	}))
@@ -184,8 +184,8 @@ func TestNewHTTPAppliesMiddlewareOptions(t *testing.T) {
 			}),
 		},
 		Authorizer: testAuthorizer{},
-		MiddlewareOptions: []httpauth.Option{
-			httpauth.WithErrorRenderer(func(w http.ResponseWriter, _ *http.Request, _ error) {
+		MiddlewareOptions: []auth.Option{
+			auth.WithErrorRenderer(func(w http.ResponseWriter, _ *http.Request, _ error) {
 				http.Error(w, "custom auth error", http.StatusTeapot)
 			}),
 		},

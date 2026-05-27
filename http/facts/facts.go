@@ -1,6 +1,6 @@
-// Package httpfacts provides opt-in helpers for deriving authorization facts
+// Package facts provides opt-in helpers for deriving authorization facts
 // from net/http requests.
-package httpfacts
+package facts
 
 import (
 	"net/http"

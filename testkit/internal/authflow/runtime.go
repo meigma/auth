@@ -16,9 +16,9 @@ import (
 	"github.com/meigma/authkit"
 	"github.com/meigma/authkit/access/jwt"
 	"github.com/meigma/authkit/proof/apikey"
-	"github.com/meigma/authkit/compose"
+	"github.com/meigma/authkit/http/compose"
 	"github.com/meigma/authkit/exchange"
-	"github.com/meigma/authkit/httpauth"
+	"github.com/meigma/authkit/http/auth"
 	"github.com/meigma/authkit/proof/oidc"
 	"github.com/meigma/authkit/proof/passkey"
 	"github.com/meigma/authkit/provisioning"
@@ -79,7 +79,7 @@ type Store interface {
 // Runtime contains the authkit components used by testkit HTTP handlers.
 type Runtime struct {
 	// Middleware authenticates requests carrying authkit access JWTs.
-	Middleware *httpauth.Middleware
+	Middleware *auth.Middleware
 
 	pipeline *authkit.Pipeline
 
@@ -234,8 +234,8 @@ func NewRuntime(ctx context.Context, store Store, opts ...Option) (*Runtime, err
 			compose.AccessJWT(accessVerifier, store),
 		},
 		Authorizer: pasteAuthorizer{},
-		MiddlewareOptions: []httpauth.Option{
-			httpauth.WithErrorRenderer(renderAuthError),
+		MiddlewareOptions: []auth.Option{
+			auth.WithErrorRenderer(renderAuthError),
 		},
 	})
 	if err != nil {

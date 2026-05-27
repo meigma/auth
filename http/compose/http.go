@@ -5,7 +5,7 @@ import (
 	"fmt"
 
 	"github.com/meigma/authkit"
-	"github.com/meigma/authkit/httpauth"
+	"github.com/meigma/authkit/http/auth"
 )
 
 // HTTPOptions configures HTTP auth composition.
@@ -17,7 +17,7 @@ type HTTPOptions struct {
 	Authorizer authkit.Authorizer
 
 	// MiddlewareOptions configure the generated httpauth middleware.
-	MiddlewareOptions []httpauth.Option
+	MiddlewareOptions []auth.Option
 }
 
 // HTTP is a composed authkit HTTP setup.
@@ -26,7 +26,7 @@ type HTTP struct {
 	Pipeline *authkit.Pipeline
 
 	// Middleware adapts Pipeline to net/http handlers.
-	Middleware *httpauth.Middleware
+	Middleware *auth.Middleware
 }
 
 // NewHTTP composes authenticators, a pipeline, and net/http middleware.
@@ -47,7 +47,7 @@ func NewHTTP(opts HTTPOptions) (*HTTP, error) {
 		return nil, fmt.Errorf("compose: create pipeline: %w", err)
 	}
 
-	middleware, err := httpauth.NewMiddleware(pipeline, opts.MiddlewareOptions...)
+	middleware, err := auth.NewMiddleware(pipeline, opts.MiddlewareOptions...)
 	if err != nil {
 		return nil, fmt.Errorf("compose: create HTTP middleware: %w", err)
 	}

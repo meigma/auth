@@ -1,4 +1,4 @@
-package httpauth
+package auth
 
 import (
 	"errors"
@@ -26,7 +26,7 @@ type Middleware struct {
 // NewMiddleware constructs HTTP middleware around pipeline.
 func NewMiddleware(pipeline *authkit.Pipeline, opts ...Option) (*Middleware, error) {
 	if pipeline == nil {
-		return nil, errors.New("httpauth: pipeline is required")
+		return nil, errors.New("auth: pipeline is required")
 	}
 
 	cfg := defaultOptions()

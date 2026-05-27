@@ -1,4 +1,4 @@
-package httpauth_test
+package auth_test
 
 import (
 	"context"
@@ -12,22 +12,22 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/meigma/authkit"
-	"github.com/meigma/authkit/httpauth"
+	"github.com/meigma/authkit/http/auth"
 )
 
 func TestNewMiddlewareValidatesPipeline(t *testing.T) {
-	middleware, err := httpauth.NewMiddleware(nil)
+	middleware, err := auth.NewMiddleware(nil)
 
 	require.Error(t, err)
 	assert.Nil(t, middleware)
 }
 
 func TestContextHelpersReturnFalseWhenMissing(t *testing.T) {
-	authentication, ok := httpauth.AuthenticationFromContext(context.Background())
+	authentication, ok := auth.AuthenticationFromContext(context.Background())
 	assert.False(t, ok)
 	assert.Empty(t, authentication)
 
-	principal, ok := httpauth.PrincipalFromContext(context.Background())
+	principal, ok := auth.PrincipalFromContext(context.Background())
 	assert.False(t, ok)
 	assert.Empty(t, principal)
 }
@@ -254,9 +254,9 @@ func TestMiddlewareRendersInternalFailures(t *testing.T) {
 func TestMiddlewareUsesCustomRenderer(t *testing.T) {
 	var renderedErr error
 	pipeline := newTestPipelineWithPrincipalAuthenticator(t, denyPrincipalAuthenticator("test"), allowAuthorizer())
-	middleware, err := httpauth.NewMiddleware(
+	middleware, err := auth.NewMiddleware(
 		pipeline,
-		httpauth.WithErrorRenderer(func(w http.ResponseWriter, _ *http.Request, err error) {
+		auth.WithErrorRenderer(func(w http.ResponseWriter, _ *http.Request, err error) {
 			renderedErr = err
 			http.Error(w, "custom", http.StatusTeapot)
 		}),
@@ -274,10 +274,10 @@ func TestMiddlewareUsesCustomRenderer(t *testing.T) {
 	assert.Equal(t, "custom\n", recorder.Body.String())
 }
 
-func newMiddleware(t *testing.T, pipeline *authkit.Pipeline) *httpauth.Middleware {
+func newMiddleware(t *testing.T, pipeline *authkit.Pipeline) *auth.Middleware {
 	t.Helper()
 
-	middleware, err := httpauth.NewMiddleware(pipeline)
+	middleware, err := auth.NewMiddleware(pipeline)
 	require.NoError(t, err)
 
 	return middleware
@@ -327,11 +327,11 @@ func newTestPipelineWithOptions(t *testing.T, opts authkit.PipelineOptions) *aut
 func assertAuthenticationContext(ctx context.Context, t *testing.T) {
 	t.Helper()
 
-	authentication, ok := httpauth.AuthenticationFromContext(ctx)
+	authentication, ok := auth.AuthenticationFromContext(ctx)
 	require.True(t, ok)
 	assert.Equal(t, testAuthentication(), authentication)
 
-	principal, ok := httpauth.PrincipalFromContext(ctx)
+	principal, ok := auth.PrincipalFromContext(ctx)
 	require.True(t, ok)
 	assert.Equal(t, testPrincipal(), principal)
 }
