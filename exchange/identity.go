@@ -67,9 +67,14 @@ func (e *IdentityExchanger) Exchange(ctx context.Context, req IdentityRequest) (
 	if err != nil {
 		return IdentityResult{}, exchangeError("resolve identity", err)
 	}
+	// Defend against a misbehaving PrincipalResolver that returns (nil, nil): without a principal
+	// there is nothing to issue a JWT for, and continuing would dereference nil below.
 	if principal == nil {
 		return IdentityResult{}, fmt.Errorf("%w: resolve identity returned nil principal", authkit.ErrInternal)
 	}
+	// Defend against a resolver returning a principal with no ID; a principal with no ID would
+	// produce a JWT with an empty subject and bypass downstream authorization that keys off
+	// Principal.ID.
 	if principal.ID == "" {
 		return IdentityResult{}, fmt.Errorf("%w: resolved principal ID is required", authkit.ErrInternal)
 	}

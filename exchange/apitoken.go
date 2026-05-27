@@ -9,7 +9,9 @@ import (
 	"github.com/meigma/authkit/proof/apikey"
 )
 
-// APITokenVerifier verifies opaque API tokens.
+// APITokenVerifier verifies opaque API tokens and returns their authenticated metadata.
+// Implementations must return authkit.ErrUnauthenticated (directly or wrapped) when plaintext is
+// not a currently valid token; other errors are treated as internal failures.
 type APITokenVerifier interface {
 	// VerifyAPIToken verifies plaintext and returns its authenticated token metadata.
 	VerifyAPIToken(ctx context.Context, plaintext string) (apikey.VerifiedToken, error)
@@ -83,6 +85,8 @@ func (e *APITokenExchanger) Exchange(ctx context.Context, req APITokenRequest) (
 	}
 
 	principal, err := e.principals.FindPrincipal(ctx, apiToken.PrincipalID)
+	// Missing principal collapses to the generic unauthenticated response so the API does not
+	// leak whether a specific PrincipalID exists.
 	if errors.Is(err, authkit.ErrPrincipalNotFound) {
 		return APITokenResult{}, unauthenticated("principal not found")
 	}

@@ -13,9 +13,13 @@ import (
 // can detect them with [errors.Is]; anything else is wrapped as ErrInternal with operation as
 // breadcrumb.
 func exchangeError(operation string, err error) error {
+	// Context errors are returned unchanged so callers can distinguish cancellation/deadline from
+	// a legitimate collaborator failure.
 	if isContextError(err) {
 		return err
 	}
+	// Authentication and identity-resolution sentinels are returned unchanged so callers can
+	// branch on them via [errors.Is]; wrapping would hide the sentinel behind ErrInternal.
 	if errors.Is(err, authkit.ErrUnauthenticated) || errors.Is(err, authkit.ErrUnresolvedIdentity) {
 		return err
 	}
