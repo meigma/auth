@@ -7,7 +7,44 @@ import (
 
 	"github.com/meigma/authkit"
 	"github.com/meigma/authkit/access/jwt"
+	"github.com/meigma/authkit/proof/apikey"
 )
+
+// APITokenVerifier verifies opaque API tokens.
+type APITokenVerifier interface {
+	// VerifyAPIToken verifies plaintext and returns its authenticated token metadata.
+	VerifyAPIToken(ctx context.Context, plaintext string) (apikey.VerifiedToken, error)
+}
+
+// APITokenOptions configures an APITokenExchanger.
+type APITokenOptions struct {
+	// APITokens verifies opaque API tokens.
+	APITokens APITokenVerifier
+
+	// Principals loads principals authenticated by API tokens.
+	Principals authkit.PrincipalFinder
+
+	// AccessTokens issues authkit access JWTs.
+	AccessTokens AccessTokenIssuer
+}
+
+// APITokenRequest describes an API-token exchange request.
+type APITokenRequest struct {
+	// Plaintext is the opaque API token presented for exchange.
+	Plaintext string
+}
+
+// APITokenResult describes a completed API-token exchange.
+type APITokenResult struct {
+	// APIToken is the verified opaque API token metadata.
+	APIToken apikey.VerifiedToken
+
+	// Principal is the principal authenticated by APIToken.
+	Principal authkit.Principal
+
+	// AccessToken is the authkit access JWT issued for Principal.
+	AccessToken jwt.IssuedToken
+}
 
 // APITokenExchanger exchanges opaque API tokens for authkit access JWTs.
 type APITokenExchanger struct {
