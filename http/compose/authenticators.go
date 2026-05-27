@@ -7,27 +7,16 @@ import (
 )
 
 // PrincipalAuthenticatorSpec builds one authkit principal authenticator for a composed service.
-type PrincipalAuthenticatorSpec interface {
-	// BuildPrincipalAuthenticator constructs the authenticator represented by the spec.
-	BuildPrincipalAuthenticator() (authkit.PrincipalAuthenticator, error)
-}
+// NewHTTP calls each spec exactly once during composition and propagates any error verbatim.
+type PrincipalAuthenticatorSpec func() (authkit.PrincipalAuthenticator, error)
 
-type accessJWTAuthenticatorSpec struct {
-	verifier        *jwt.Verifier
-	principalFinder authkit.PrincipalFinder
-}
-
-// AccessJWT configures an access JWT authenticator from verifier and principalFinder.
+// AccessJWT configures an access JWT bearer-token principal authenticator from verifier and
+// principalFinder. The returned spec calls middleware.NewAuthenticator at composition time.
 func AccessJWT(
 	verifier *jwt.Verifier,
 	principalFinder authkit.PrincipalFinder,
 ) PrincipalAuthenticatorSpec {
-	return accessJWTAuthenticatorSpec{
-		verifier:        verifier,
-		principalFinder: principalFinder,
+	return func() (authkit.PrincipalAuthenticator, error) {
+		return middleware.NewAuthenticator(verifier, principalFinder)
 	}
-}
-
-func (s accessJWTAuthenticatorSpec) BuildPrincipalAuthenticator() (authkit.PrincipalAuthenticator, error) {
-	return middleware.NewAuthenticator(s.verifier, s.principalFinder)
 }

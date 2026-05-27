@@ -67,7 +67,7 @@ func buildPrincipalAuthenticators(
 			return nil, fmt.Errorf("compose: principal authenticator spec %d is required", i)
 		}
 
-		authenticator, err := spec.BuildPrincipalAuthenticator()
+		authenticator, err := spec()
 		if err != nil {
 			return nil, fmt.Errorf("compose: build principal authenticator %d: %w", i, err)
 		}
