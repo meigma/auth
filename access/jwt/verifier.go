@@ -67,21 +67,21 @@ func NewVerifier(opts VerifierOptions) (*Verifier, error) {
 	}, nil
 }
 
-// VerifyToken verifies plaintext and returns its principal token metadata.
-func (v *Verifier) VerifyToken(ctx context.Context, plaintext string) (VerifiedToken, error) {
+// VerifyToken verifies a signed compact JWS and returns its principal token metadata.
+func (v *Verifier) VerifyToken(ctx context.Context, jwt string) (VerifiedToken, error) {
 	if err := ctx.Err(); err != nil {
 		return VerifiedToken{}, err
 	}
-	if plaintext == "" {
+	if jwt == "" {
 		return VerifiedToken{}, unauthenticated("token is required")
 	}
 
-	if err := v.validateProtectedHeaders([]byte(plaintext)); err != nil {
+	if err := v.validateProtectedHeaders([]byte(jwt)); err != nil {
 		return VerifiedToken{}, unauthenticated(err.Error())
 	}
 
 	token, err := jwxjwt.Parse(
-		[]byte(plaintext),
+		[]byte(jwt),
 		jwxjwt.WithKeySet(v.keySet),
 		jwxjwt.WithIssuer(v.issuer),
 		jwxjwt.WithAudience(v.audience),
@@ -104,12 +104,17 @@ func (v *Verifier) VerifyToken(ctx context.Context, plaintext string) (VerifiedT
 	return verified, nil
 }
 
+// validateProtectedHeaders is the JWS security gate executed before signature verification.
+// Each check defends against a specific JWT attack class; do not relax without an explicit threat
+// model review.
 func (v *Verifier) validateProtectedHeaders(raw []byte) error {
 	message, err := jws.Parse(raw, jws.WithCompact())
 	if err != nil {
 		return errors.New("malformed JWT")
 	}
 
+	// Reject multi-signature JWS: defends against signature-stripping and downgrade variants
+	// where extra recipients carry weaker signatures than the one we'd verify.
 	signatures := message.Signatures()
 	if len(signatures) != 1 {
 		return errors.New("JWT must have exactly one signature")
@@ -119,14 +124,19 @@ func (v *Verifier) validateProtectedHeaders(raw []byte) error {
 	if headers == nil {
 		return errors.New("JWT protected header is required")
 	}
+	// typ must be at+jwt: defends against token-type confusion (e.g. an OIDC id_token replayed
+	// as an access token, or an unrelated signed JWT minted for another purpose).
 	tokenType, ok := headers.Type()
 	if !ok || tokenType != TokenType {
 		return errors.New("JWT type must be at+jwt")
 	}
+	// kid must be present: enforces unambiguous key selection from the JWKS at verification.
 	keyID, ok := headers.KeyID()
 	if !ok || keyID == "" {
 		return errors.New("JWT key ID is required")
 	}
+	// alg must be in the allowlist: defends against algorithm-substitution attacks (e.g. RS256 →
+	// HS256 confusion, or "none" downgrade).
 	algorithm, ok := headers.Algorithm()
 	if !ok {
 		return errors.New("JWT algorithm is required")
@@ -134,6 +144,8 @@ func (v *Verifier) validateProtectedHeaders(raw []byte) error {
 	if _, ok := v.allowedAlgorithms[algorithm.String()]; !ok {
 		return errors.New("JWT algorithm is not allowed")
 	}
+	// crit must be empty: RFC 7515 §4.1.11 requires implementations to reject JWS with
+	// unrecognised crit extensions, since we do not understand any such extensions.
 	if critical, ok := headers.Critical(); ok && len(critical) > 0 {
 		return errors.New("JWT critical headers are not supported")
 	}
@@ -141,6 +153,8 @@ func (v *Verifier) validateProtectedHeaders(raw []byte) error {
 	return nil
 }
 
+// verifiedToken projects a parsed and signature-verified jwx token into the package's
+// VerifiedToken contract, rejecting tokens that omit any required claim.
 func (v *Verifier) verifiedToken(token jwxjwt.Token) (VerifiedToken, error) {
 	principalID, ok := token.Subject()
 	if !ok || principalID == "" {
@@ -173,6 +187,8 @@ func (v *Verifier) verifiedToken(token jwxjwt.Token) (VerifiedToken, error) {
 	}, nil
 }
 
+// unauthenticated wraps reason with authkit.ErrUnauthenticated so callers can recognise the failure
+// via errors.Is.
 func unauthenticated(reason string) error {
 	return fmt.Errorf("%w: %s", authkit.ErrUnauthenticated, reason)
 }
