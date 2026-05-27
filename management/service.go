@@ -56,7 +56,9 @@ type Options struct {
 	APITokenMetadataLister apikey.TokenMetadataLister
 }
 
-// Service composes common authkit management operations.
+// Service composes common authkit management operations into a single facade for app-owned setup
+// flows (CLIs, seed scripts, migrations, admin handlers). Options accepts a sparse set of ports;
+// each method validates the ports it needs and returns an error when one is missing.
 type Service struct {
 	principalCreator        authkit.PrincipalCreator
 	principalFinder         authkit.PrincipalFinder

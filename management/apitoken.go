@@ -54,6 +54,9 @@ func (s *Service) IssueAPIToken(ctx context.Context, req IssueAPITokenRequest) (
 		return IssuedAPIToken{}, errors.New("management: principal finder is required")
 	}
 
+	// Resolve the principal before delegating to the apikey service so we never mint a token bound
+	// to an identifier that does not exist; without this check, a typo or deleted principal would
+	// produce a token that authenticates to nothing.
 	principal, err := s.principalFinder.FindPrincipal(ctx, req.PrincipalID)
 	if err != nil {
 		return IssuedAPIToken{}, fmt.Errorf("management: find API token principal: %w", err)
