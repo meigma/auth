@@ -6,62 +6,68 @@ import (
 	"testing"
 
 	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/mock"
 	"github.com/stretchr/testify/require"
 
 	"github.com/meigma/authkit"
 	"github.com/meigma/authkit/management"
+	authkitmocks "github.com/meigma/authkit/mocks/authkit"
 )
 
 func TestServiceProvisioningRuleMethods(t *testing.T) {
-	rules := newFakeProvisioningRuleStore()
-	rules.rule = provisioningRule()
-	service := newServiceWithProvisioningRules(
-		t,
-		newFakePrincipalCreator(),
-		newFakeRoleStore(),
-		rules,
-		newFakeIdentityLinker(),
-		newFakeAPITokens(),
-	)
+	rule := provisioningRule()
 	createReq := authkit.CreateProvisioningRuleRequest{
-		ID:            rules.rule.ID,
-		DisplayName:   rules.rule.DisplayName,
-		Provider:      rules.rule.Provider,
-		Condition:     rules.rule.Condition,
-		AssignRoleIDs: rules.rule.AssignRoleIDs,
-		Enabled:       rules.rule.Enabled,
+		ID:            rule.ID,
+		DisplayName:   rule.DisplayName,
+		Provider:      rule.Provider,
+		Condition:     rule.Condition,
+		AssignRoleIDs: rule.AssignRoleIDs,
+		Enabled:       rule.Enabled,
 	}
 	updateReq := authkit.UpdateProvisioningRuleRequest{
-		ID:            rules.rule.ID,
+		ID:            rule.ID,
 		DisplayName:   "Updated",
-		Provider:      rules.rule.Provider,
-		Condition:     rules.rule.Condition,
-		AssignRoleIDs: rules.rule.AssignRoleIDs,
+		Provider:      rule.Provider,
+		Condition:     rule.Condition,
+		AssignRoleIDs: rule.AssignRoleIDs,
 		Enabled:       false,
 	}
 
+	creator := authkitmocks.NewProvisioningRuleCreator(t)
+	creator.EXPECT().CreateProvisioningRule(mock.Anything, createReq).Return(rule, nil)
+	updater := authkitmocks.NewProvisioningRuleUpdater(t)
+	updater.EXPECT().UpdateProvisioningRule(mock.Anything, updateReq).Return(rule, nil)
+	deleter := authkitmocks.NewProvisioningRuleDeleter(t)
+	deleter.EXPECT().DeleteProvisioningRule(mock.Anything, rule.ID).Return(nil)
+	finder := authkitmocks.NewProvisioningRuleFinder(t)
+	finder.EXPECT().FindProvisioningRule(mock.Anything, rule.ID).Return(rule, nil)
+	lister := authkitmocks.NewProvisioningRuleLister(t)
+	lister.EXPECT().ListProvisioningRules(mock.Anything).Return([]authkit.ProvisioningRule{rule}, nil)
+	service := management.NewService(management.Options{
+		ProvisioningRuleCreator: creator,
+		ProvisioningRuleUpdater: updater,
+		ProvisioningRuleDeleter: deleter,
+		ProvisioningRuleFinder:  finder,
+		ProvisioningRuleLister:  lister,
+	})
+
 	created, err := service.CreateProvisioningRule(context.Background(), createReq)
 	require.NoError(t, err)
-	assert.Equal(t, rules.rule, created)
-	assert.Equal(t, []authkit.CreateProvisioningRuleRequest{createReq}, rules.createRequests)
+	assert.Equal(t, rule, created)
 
 	updated, err := service.UpdateProvisioningRule(context.Background(), updateReq)
 	require.NoError(t, err)
-	assert.Equal(t, rules.rule, updated)
-	assert.Equal(t, []authkit.UpdateProvisioningRuleRequest{updateReq}, rules.updateRequests)
+	assert.Equal(t, rule, updated)
 
-	found, err := service.FindProvisioningRule(context.Background(), rules.rule.ID)
+	found, err := service.FindProvisioningRule(context.Background(), rule.ID)
 	require.NoError(t, err)
-	assert.Equal(t, rules.rule, found)
-	assert.Equal(t, []string{rules.rule.ID}, rules.findIDs)
+	assert.Equal(t, rule, found)
 
 	listed, err := service.ListProvisioningRules(context.Background())
 	require.NoError(t, err)
-	assert.Equal(t, []authkit.ProvisioningRule{rules.rule}, listed)
-	assert.Equal(t, 1, rules.listCalls)
+	assert.Equal(t, []authkit.ProvisioningRule{rule}, listed)
 
-	require.NoError(t, service.DeleteProvisioningRule(context.Background(), rules.rule.ID))
-	assert.Equal(t, []string{rules.rule.ID}, rules.deleteIDs)
+	require.NoError(t, service.DeleteProvisioningRule(context.Background(), rule.ID))
 }
 
 func TestServiceWrapsProvisioningRuleErrors(t *testing.T) {
@@ -69,37 +75,62 @@ func TestServiceWrapsProvisioningRuleErrors(t *testing.T) {
 
 	tests := []struct {
 		name string
-		run  func(*management.Service) error
+		run  func(t *testing.T) error
 	}{
 		{
 			name: "create",
-			run: func(service *management.Service) error {
-				_, err := service.CreateProvisioningRule(context.Background(), authkit.CreateProvisioningRuleRequest{
-					ID: "engineering-readers",
-				})
+			run: func(t *testing.T) error {
+				t.Helper()
+				creator := authkitmocks.NewProvisioningRuleCreator(t)
+				creator.EXPECT().
+					CreateProvisioningRule(mock.Anything, mock.Anything).
+					Return(authkit.ProvisioningRule{}, ruleErr)
+				service := management.NewService(management.Options{ProvisioningRuleCreator: creator})
+				_, err := service.CreateProvisioningRule(
+					context.Background(),
+					authkit.CreateProvisioningRuleRequest{ID: "engineering-readers"},
+				)
 
 				return err
 			},
 		},
 		{
 			name: "update",
-			run: func(service *management.Service) error {
-				_, err := service.UpdateProvisioningRule(context.Background(), authkit.UpdateProvisioningRuleRequest{
-					ID: "engineering-readers",
-				})
+			run: func(t *testing.T) error {
+				t.Helper()
+				updater := authkitmocks.NewProvisioningRuleUpdater(t)
+				updater.EXPECT().
+					UpdateProvisioningRule(mock.Anything, mock.Anything).
+					Return(authkit.ProvisioningRule{}, ruleErr)
+				service := management.NewService(management.Options{ProvisioningRuleUpdater: updater})
+				_, err := service.UpdateProvisioningRule(
+					context.Background(),
+					authkit.UpdateProvisioningRuleRequest{ID: "engineering-readers"},
+				)
 
 				return err
 			},
 		},
 		{
 			name: "delete",
-			run: func(service *management.Service) error {
+			run: func(t *testing.T) error {
+				t.Helper()
+				deleter := authkitmocks.NewProvisioningRuleDeleter(t)
+				deleter.EXPECT().DeleteProvisioningRule(mock.Anything, mock.Anything).Return(ruleErr)
+				service := management.NewService(management.Options{ProvisioningRuleDeleter: deleter})
+
 				return service.DeleteProvisioningRule(context.Background(), "engineering-readers")
 			},
 		},
 		{
 			name: "find",
-			run: func(service *management.Service) error {
+			run: func(t *testing.T) error {
+				t.Helper()
+				finder := authkitmocks.NewProvisioningRuleFinder(t)
+				finder.EXPECT().
+					FindProvisioningRule(mock.Anything, mock.Anything).
+					Return(authkit.ProvisioningRule{}, ruleErr)
+				service := management.NewService(management.Options{ProvisioningRuleFinder: finder})
 				_, err := service.FindProvisioningRule(context.Background(), "engineering-readers")
 
 				return err
@@ -107,7 +138,11 @@ func TestServiceWrapsProvisioningRuleErrors(t *testing.T) {
 		},
 		{
 			name: "list",
-			run: func(service *management.Service) error {
+			run: func(t *testing.T) error {
+				t.Helper()
+				lister := authkitmocks.NewProvisioningRuleLister(t)
+				lister.EXPECT().ListProvisioningRules(mock.Anything).Return(nil, ruleErr)
+				service := management.NewService(management.Options{ProvisioningRuleLister: lister})
 				_, err := service.ListProvisioningRules(context.Background())
 
 				return err
@@ -117,28 +152,13 @@ func TestServiceWrapsProvisioningRuleErrors(t *testing.T) {
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			rules := newFakeProvisioningRuleStore()
-			rules.err = ruleErr
-			service := newServiceWithProvisioningRules(
-				t,
-				newFakePrincipalCreator(),
-				newFakeRoleStore(),
-				rules,
-				newFakeIdentityLinker(),
-				newFakeAPITokens(),
-			)
-
-			require.ErrorIs(t, tt.run(service), ruleErr)
+			require.ErrorIs(t, tt.run(t), ruleErr)
 		})
 	}
 }
 
 func TestServiceProvisioningRuleMethodsRequirePorts(t *testing.T) {
-	service := management.NewService(management.Options{
-		PrincipalCreator: newFakePrincipalCreator(),
-		IdentityLinker:   newFakeIdentityLinker(),
-		APITokens:        newFakeAPITokens(),
-	})
+	service := management.NewService(management.Options{})
 
 	tests := []struct {
 		name string

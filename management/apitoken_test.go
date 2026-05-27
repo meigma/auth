@@ -7,10 +7,12 @@ import (
 	"time"
 
 	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/mock"
 	"github.com/stretchr/testify/require"
 
 	"github.com/meigma/authkit"
 	"github.com/meigma/authkit/management"
+	authkitmocks "github.com/meigma/authkit/mocks/authkit"
 	"github.com/meigma/authkit/proof/apikey"
 )
 
@@ -23,13 +25,17 @@ func TestServiceIssueAPITokenIssuesForExistingPrincipal(t *testing.T) {
 		Plaintext: testTokenSecret,
 		ExpiresAt: expiresAt,
 	}
-	principals := newFakePrincipalCreator()
-	principals.principal = authkit.Principal{
+	principal := authkit.Principal{
 		ID:          testPrincipalID,
 		Kind:        authkit.PrincipalKindService,
 		DisplayName: testPrincipalName,
 	}
-	service := newService(t, principals, newFakeIdentityLinker(), apiTokens)
+	finder := authkitmocks.NewPrincipalFinder(t)
+	finder.EXPECT().FindPrincipal(mock.Anything, testPrincipalID).Return(principal, nil)
+	service := management.NewService(management.Options{
+		PrincipalFinder: finder,
+		APITokens:       apiTokens,
+	})
 	req := management.IssueAPITokenRequest{
 		PrincipalID: testPrincipalID,
 		Name:        testTokenName,
@@ -39,7 +45,6 @@ func TestServiceIssueAPITokenIssuesForExistingPrincipal(t *testing.T) {
 	issued, err := service.IssueAPIToken(context.Background(), req)
 
 	require.NoError(t, err)
-	assert.Equal(t, []string{testPrincipalID}, principals.findIDs)
 	assert.Equal(t, []apikey.IssueRequest{{
 		PrincipalID: testPrincipalID,
 		Name:        testTokenName,
@@ -54,10 +59,15 @@ func TestServiceIssueAPITokenIssuesForExistingPrincipal(t *testing.T) {
 }
 
 func TestServiceIssueAPITokenRejectsMissingPrincipal(t *testing.T) {
-	principals := newFakePrincipalCreator()
-	principals.err = authkit.ErrPrincipalNotFound
 	apiTokens := newFakeAPITokens()
-	service := newService(t, principals, newFakeIdentityLinker(), apiTokens)
+	finder := authkitmocks.NewPrincipalFinder(t)
+	finder.EXPECT().
+		FindPrincipal(mock.Anything, testPrincipalID).
+		Return(authkit.Principal{}, authkit.ErrPrincipalNotFound)
+	service := management.NewService(management.Options{
+		PrincipalFinder: finder,
+		APITokens:       apiTokens,
+	})
 
 	issued, err := service.IssueAPIToken(context.Background(), management.IssueAPITokenRequest{
 		PrincipalID: testPrincipalID,
@@ -66,7 +76,6 @@ func TestServiceIssueAPITokenRejectsMissingPrincipal(t *testing.T) {
 
 	require.ErrorIs(t, err, authkit.ErrPrincipalNotFound)
 	assert.Empty(t, issued)
-	assert.Equal(t, []string{testPrincipalID}, principals.findIDs)
 	assert.Empty(t, apiTokens.issueRequests)
 }
 
@@ -74,10 +83,14 @@ func TestServiceIssueAPITokenReturnsIssueErrorWithoutLinkingIdentity(t *testing.
 	issueErr := errors.New("issue failed")
 	apiTokens := newFakeAPITokens()
 	apiTokens.issueErr = issueErr
-	linker := newFakeIdentityLinker()
-	principals := newFakePrincipalCreator()
-	principals.principal = authkit.Principal{ID: testPrincipalID}
-	service := newService(t, principals, linker, apiTokens)
+	finder := authkitmocks.NewPrincipalFinder(t)
+	finder.EXPECT().
+		FindPrincipal(mock.Anything, testPrincipalID).
+		Return(authkit.Principal{ID: testPrincipalID}, nil)
+	service := management.NewService(management.Options{
+		PrincipalFinder: finder,
+		APITokens:       apiTokens,
+	})
 
 	issued, err := service.IssueAPIToken(context.Background(), management.IssueAPITokenRequest{
 		PrincipalID: testPrincipalID,
@@ -86,13 +99,12 @@ func TestServiceIssueAPITokenReturnsIssueErrorWithoutLinkingIdentity(t *testing.
 
 	require.ErrorIs(t, err, issueErr)
 	assert.Empty(t, issued)
-	assert.Empty(t, linker.requests)
 	assert.Empty(t, apiTokens.revokedIDs)
 }
 
 func TestServiceRevokeAPIToken(t *testing.T) {
 	apiTokens := newFakeAPITokens()
-	service := newService(t, newFakePrincipalCreator(), newFakeIdentityLinker(), apiTokens)
+	service := management.NewService(management.Options{APITokens: apiTokens})
 
 	err := service.RevokeAPIToken(context.Background(), testTokenID)
 
@@ -104,7 +116,7 @@ func TestServiceRevokeAPITokenReturnsError(t *testing.T) {
 	revokeErr := errors.New("revoke failed")
 	apiTokens := newFakeAPITokens()
 	apiTokens.revokeErr = revokeErr
-	service := newService(t, newFakePrincipalCreator(), newFakeIdentityLinker(), apiTokens)
+	service := management.NewService(management.Options{APITokens: apiTokens})
 
 	err := service.RevokeAPIToken(context.Background(), testTokenID)
 

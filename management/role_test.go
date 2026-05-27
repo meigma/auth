@@ -6,87 +6,83 @@ import (
 	"testing"
 
 	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/mock"
 	"github.com/stretchr/testify/require"
 
 	"github.com/meigma/authkit"
 	"github.com/meigma/authkit/management"
+	authkitmocks "github.com/meigma/authkit/mocks/authkit"
 )
 
 func TestServiceCreateRole(t *testing.T) {
-	roles := newFakeRoleStore()
-	roles.role = authkit.Role{
+	want := authkit.Role{
 		ID:          "notes-reader",
 		DisplayName: "Notes reader",
 		Description: "Can read notes.",
 	}
-	service := newServiceWithRoles(t, newFakePrincipalCreator(), roles, newFakeIdentityLinker(), newFakeAPITokens())
 	req := authkit.CreateRoleRequest{
-		ID:          roles.role.ID,
-		DisplayName: roles.role.DisplayName,
-		Description: roles.role.Description,
+		ID:          want.ID,
+		DisplayName: want.DisplayName,
+		Description: want.Description,
 	}
+	creator := authkitmocks.NewRoleCreator(t)
+	creator.EXPECT().CreateRole(mock.Anything, req).Return(want, nil)
+	service := management.NewService(management.Options{RoleCreator: creator})
 
 	role, err := service.CreateRole(context.Background(), req)
 
 	require.NoError(t, err)
-	assert.Equal(t, roles.role, role)
-	assert.Equal(t, []authkit.CreateRoleRequest{req}, roles.createRequests)
+	assert.Equal(t, want, role)
 }
 
 func TestServiceGrantRoleAction(t *testing.T) {
-	roles := newFakeRoleStore()
-	service := newServiceWithRoles(t, newFakePrincipalCreator(), roles, newFakeIdentityLinker(), newFakeAPITokens())
 	req := authkit.GrantRoleActionRequest{
 		RoleID: "notes-reader",
 		Action: "notes:read",
 	}
+	granter := authkitmocks.NewRoleActionGranter(t)
+	granter.EXPECT().GrantRoleAction(mock.Anything, req).Return(nil)
+	service := management.NewService(management.Options{RoleActionGranter: granter})
 
-	err := service.GrantRoleAction(context.Background(), req)
-
-	require.NoError(t, err)
-	assert.Equal(t, []authkit.GrantRoleActionRequest{req}, roles.grantRequests)
+	require.NoError(t, service.GrantRoleAction(context.Background(), req))
 }
 
 func TestServiceAssignPrincipalRole(t *testing.T) {
-	roles := newFakeRoleStore()
-	service := newServiceWithRoles(t, newFakePrincipalCreator(), roles, newFakeIdentityLinker(), newFakeAPITokens())
 	req := authkit.AssignPrincipalRoleRequest{
 		PrincipalID: testPrincipalID,
 		RoleID:      "notes-reader",
 	}
+	assigner := authkitmocks.NewPrincipalRoleAssigner(t)
+	assigner.EXPECT().AssignPrincipalRole(mock.Anything, req).Return(nil)
+	service := management.NewService(management.Options{PrincipalRoleAssigner: assigner})
 
-	err := service.AssignPrincipalRole(context.Background(), req)
-
-	require.NoError(t, err)
-	assert.Equal(t, []authkit.AssignPrincipalRoleRequest{req}, roles.assignRequests)
+	require.NoError(t, service.AssignPrincipalRole(context.Background(), req))
 }
 
 func TestServiceUnassignPrincipalRole(t *testing.T) {
-	roles := newFakeRoleStore()
-	service := newServiceWithRoles(t, newFakePrincipalCreator(), roles, newFakeIdentityLinker(), newFakeAPITokens())
 	req := authkit.UnassignPrincipalRoleRequest{
 		PrincipalID: testPrincipalID,
 		RoleID:      "notes-reader",
 	}
+	unassigner := authkitmocks.NewPrincipalRoleUnassigner(t)
+	unassigner.EXPECT().UnassignPrincipalRole(mock.Anything, req).Return(nil)
+	service := management.NewService(management.Options{PrincipalRoleUnassigner: unassigner})
 
-	err := service.UnassignPrincipalRole(context.Background(), req)
-
-	require.NoError(t, err)
-	assert.Equal(t, []authkit.UnassignPrincipalRoleRequest{req}, roles.unassignRequests)
+	require.NoError(t, service.UnassignPrincipalRole(context.Background(), req))
 }
 
 func TestServiceListPrincipalRoleAssignments(t *testing.T) {
-	roles := newFakeRoleStore()
-	roles.assignments = []authkit.PrincipalRoleAssignment{
+	want := []authkit.PrincipalRoleAssignment{
 		{PrincipalID: testPrincipalID, RoleID: "notes-reader"},
 	}
-	service := newServiceWithRoles(t, newFakePrincipalCreator(), roles, newFakeIdentityLinker(), newFakeAPITokens())
+	lister := authkitmocks.NewPrincipalRoleAssignmentLister(t)
+	lister.EXPECT().ListPrincipalRoleAssignments(mock.Anything, testPrincipalID).Return(want, nil)
+	service := management.NewService(management.Options{PrincipalRoleAssignmentLister: lister})
 
 	assignments, err := service.ListPrincipalRoleAssignments(context.Background(), testPrincipalID)
 
 	require.NoError(t, err)
-	assert.Equal(t, roles.assignments, assignments)
-	assert.Equal(t, []string{testPrincipalID}, roles.listPrincipalIDs)
+	assert.Equal(t, want, assignments)
 }
 
 func TestServiceWrapsRoleErrors(t *testing.T) {
@@ -94,11 +90,17 @@ func TestServiceWrapsRoleErrors(t *testing.T) {
 
 	tests := []struct {
 		name string
-		run  func(*management.Service) error
+		run  func(t *testing.T) error
 	}{
 		{
 			name: "create role",
-			run: func(service *management.Service) error {
+			run: func(t *testing.T) error {
+				t.Helper()
+				creator := authkitmocks.NewRoleCreator(t)
+				creator.EXPECT().
+					CreateRole(mock.Anything, mock.Anything).
+					Return(authkit.Role{}, roleErr)
+				service := management.NewService(management.Options{RoleCreator: creator})
 				_, err := service.CreateRole(context.Background(), authkit.CreateRoleRequest{ID: "notes-reader"})
 
 				return err
@@ -106,7 +108,12 @@ func TestServiceWrapsRoleErrors(t *testing.T) {
 		},
 		{
 			name: "grant role action",
-			run: func(service *management.Service) error {
+			run: func(t *testing.T) error {
+				t.Helper()
+				granter := authkitmocks.NewRoleActionGranter(t)
+				granter.EXPECT().GrantRoleAction(mock.Anything, mock.Anything).Return(roleErr)
+				service := management.NewService(management.Options{RoleActionGranter: granter})
+
 				return service.GrantRoleAction(context.Background(), authkit.GrantRoleActionRequest{
 					RoleID: "notes-reader",
 					Action: "notes:read",
@@ -115,7 +122,12 @@ func TestServiceWrapsRoleErrors(t *testing.T) {
 		},
 		{
 			name: "assign principal role",
-			run: func(service *management.Service) error {
+			run: func(t *testing.T) error {
+				t.Helper()
+				assigner := authkitmocks.NewPrincipalRoleAssigner(t)
+				assigner.EXPECT().AssignPrincipalRole(mock.Anything, mock.Anything).Return(roleErr)
+				service := management.NewService(management.Options{PrincipalRoleAssigner: assigner})
+
 				return service.AssignPrincipalRole(context.Background(), authkit.AssignPrincipalRoleRequest{
 					PrincipalID: testPrincipalID,
 					RoleID:      "notes-reader",
@@ -124,7 +136,12 @@ func TestServiceWrapsRoleErrors(t *testing.T) {
 		},
 		{
 			name: "unassign principal role",
-			run: func(service *management.Service) error {
+			run: func(t *testing.T) error {
+				t.Helper()
+				unassigner := authkitmocks.NewPrincipalRoleUnassigner(t)
+				unassigner.EXPECT().UnassignPrincipalRole(mock.Anything, mock.Anything).Return(roleErr)
+				service := management.NewService(management.Options{PrincipalRoleUnassigner: unassigner})
+
 				return service.UnassignPrincipalRole(context.Background(), authkit.UnassignPrincipalRoleRequest{
 					PrincipalID: testPrincipalID,
 					RoleID:      "notes-reader",
@@ -133,7 +150,13 @@ func TestServiceWrapsRoleErrors(t *testing.T) {
 		},
 		{
 			name: "list principal role assignments",
-			run: func(service *management.Service) error {
+			run: func(t *testing.T) error {
+				t.Helper()
+				lister := authkitmocks.NewPrincipalRoleAssignmentLister(t)
+				lister.EXPECT().
+					ListPrincipalRoleAssignments(mock.Anything, mock.Anything).
+					Return(nil, roleErr)
+				service := management.NewService(management.Options{PrincipalRoleAssignmentLister: lister})
 				_, err := service.ListPrincipalRoleAssignments(context.Background(), testPrincipalID)
 
 				return err
@@ -143,27 +166,13 @@ func TestServiceWrapsRoleErrors(t *testing.T) {
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			roles := newFakeRoleStore()
-			roles.err = roleErr
-			service := newServiceWithRoles(
-				t,
-				newFakePrincipalCreator(),
-				roles,
-				newFakeIdentityLinker(),
-				newFakeAPITokens(),
-			)
-
-			require.ErrorIs(t, tt.run(service), roleErr)
+			require.ErrorIs(t, tt.run(t), roleErr)
 		})
 	}
 }
 
 func TestServiceRoleMethodsRequireRolePorts(t *testing.T) {
-	service := management.NewService(management.Options{
-		PrincipalCreator: newFakePrincipalCreator(),
-		IdentityLinker:   newFakeIdentityLinker(),
-		APITokens:        newFakeAPITokens(),
-	})
+	service := management.NewService(management.Options{})
 
 	tests := []struct {
 		name string

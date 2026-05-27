@@ -10,6 +10,7 @@ import (
 
 	"github.com/meigma/authkit"
 	"github.com/meigma/authkit/management"
+	authkitmocks "github.com/meigma/authkit/mocks/authkit"
 	"github.com/meigma/authkit/proof/apikey"
 	"github.com/meigma/authkit/store/memory"
 )
@@ -25,22 +26,22 @@ func TestNewServiceAllowsSparseOptions(t *testing.T) {
 		{
 			name: "missing principal creator",
 			opts: management.Options{
-				IdentityLinker: newFakeIdentityLinker(),
+				IdentityLinker: authkitmocks.NewIdentityLinker(t),
 				APITokens:      newFakeAPITokens(),
 			},
 		},
 		{
 			name: "missing identity linker",
 			opts: management.Options{
-				PrincipalCreator: newFakePrincipalCreator(),
+				PrincipalCreator: authkitmocks.NewPrincipalCreator(t),
 				APITokens:        newFakeAPITokens(),
 			},
 		},
 		{
 			name: "missing API tokens",
 			opts: management.Options{
-				PrincipalCreator: newFakePrincipalCreator(),
-				IdentityLinker:   newFakeIdentityLinker(),
+				PrincipalCreator: authkitmocks.NewPrincipalCreator(t),
+				IdentityLinker:   authkitmocks.NewIdentityLinker(t),
 			},
 		},
 	}
@@ -162,8 +163,8 @@ func TestServiceIssueAPITokenRequiresPrincipalFinderBeforeIssuing(t *testing.T) 
 
 func TestNewServiceDoesNotRequireRolePorts(t *testing.T) {
 	service := management.NewService(management.Options{
-		PrincipalCreator: newFakePrincipalCreator(),
-		IdentityLinker:   newFakeIdentityLinker(),
+		PrincipalCreator: authkitmocks.NewPrincipalCreator(t),
+		IdentityLinker:   authkitmocks.NewIdentityLinker(t),
 		APITokens:        newFakeAPITokens(),
 	})
 	assert.NotNil(t, service)
@@ -171,8 +172,8 @@ func TestNewServiceDoesNotRequireRolePorts(t *testing.T) {
 
 func TestNewServiceDoesNotRequireProvisioningRulePorts(t *testing.T) {
 	service := management.NewService(management.Options{
-		PrincipalCreator: newFakePrincipalCreator(),
-		IdentityLinker:   newFakeIdentityLinker(),
+		PrincipalCreator: authkitmocks.NewPrincipalCreator(t),
+		IdentityLinker:   authkitmocks.NewIdentityLinker(t),
 		APITokens:        newFakeAPITokens(),
 	})
 	assert.NotNil(t, service)
