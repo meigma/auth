@@ -36,3 +36,94 @@ packages:
           pkgname: authkitmocks
           dir: mocks/authkit
           filename: authorizer.go
+      PrincipalCreator:
+        config:
+          template: testify
+          structname: PrincipalCreator
+          pkgname: authkitmocks
+          dir: mocks/authkit
+          filename: principal_creator.go
+      PrincipalLister:
+        config:
+          template: testify
+          structname: PrincipalLister
+          pkgname: authkitmocks
+          dir: mocks/authkit
+          filename: principal_lister.go
+      RoleCreator:
+        config:
+          template: testify
+          structname: RoleCreator
+          pkgname: authkitmocks
+          dir: mocks/authkit
+          filename: role_creator.go
+      RoleActionGranter:
+        config:
+          template: testify
+          structname: RoleActionGranter
+          pkgname: authkitmocks
+          dir: mocks/authkit
+          filename: role_action_granter.go
+      PrincipalRoleAssigner:
+        config:
+          template: testify
+          structname: PrincipalRoleAssigner
+          pkgname: authkitmocks
+          dir: mocks/authkit
+          filename: principal_role_assigner.go
+      PrincipalRoleUnassigner:
+        config:
+          template: testify
+          structname: PrincipalRoleUnassigner
+          pkgname: authkitmocks
+          dir: mocks/authkit
+          filename: principal_role_unassigner.go
+      PrincipalRoleAssignmentLister:
+        config:
+          template: testify
+          structname: PrincipalRoleAssignmentLister
+          pkgname: authkitmocks
+          dir: mocks/authkit
+          filename: principal_role_assignment_lister.go
+      ProvisioningRuleCreator:
+        config:
+          template: testify
+          structname: ProvisioningRuleCreator
+          pkgname: authkitmocks
+          dir: mocks/authkit
+          filename: provisioning_rule_creator.go
+      ProvisioningRuleUpdater:
+        config:
+          template: testify
+          structname: ProvisioningRuleUpdater
+          pkgname: authkitmocks
+          dir: mocks/authkit
+          filename: provisioning_rule_updater.go
+      ProvisioningRuleDeleter:
+        config:
+          template: testify
+          structname: ProvisioningRuleDeleter
+          pkgname: authkitmocks
+          dir: mocks/authkit
+          filename: provisioning_rule_deleter.go
+      ProvisioningRuleFinder:
+        config:
+          template: testify
+          structname: ProvisioningRuleFinder
+          pkgname: authkitmocks
+          dir: mocks/authkit
+          filename: provisioning_rule_finder.go
+      ProvisioningRuleLister:
+        config:
+          template: testify
+          structname: ProvisioningRuleLister
+          pkgname: authkitmocks
+          dir: mocks/authkit
+          filename: provisioning_rule_lister.go
+      IdentityLinker:
+        config:
+          template: testify
+          structname: IdentityLinker
+          pkgname: authkitmocks
+          dir: mocks/authkit
+          filename: identity_linker.go
