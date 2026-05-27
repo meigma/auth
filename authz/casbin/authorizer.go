@@ -7,7 +7,8 @@ import (
 	"github.com/meigma/authkit"
 )
 
-const deniedReason = "casbin policy denied"
+// deniedReason is the Decision.Reason returned when the enforcer rejects the request.
+const deniedReason = "policy denied"
 
 // Enforcer is the Casbin enforcement surface required by Authorizer.
 type Enforcer interface {
@@ -17,6 +18,9 @@ type Enforcer interface {
 
 // RequestBuilder projects authkit authorization inputs into Casbin request values.
 type RequestBuilder func(authkit.AuthorizationCheck) ([]any, error)
+
+// Compile-time assertion that *Authorizer satisfies the authkit.Authorizer port.
+var _ authkit.Authorizer = (*Authorizer)(nil)
 
 // Authorizer adapts a Casbin enforcer to authkit.Authorizer.
 type Authorizer struct {
@@ -46,7 +50,8 @@ func NewAuthorizer(enforcer Enforcer, opts ...Option) (*Authorizer, error) {
 	}, nil
 }
 
-// Can returns the Casbin decision for check.
+// Can projects check via the configured RequestBuilder and returns the enforcer's
+// authorization decision.
 func (a *Authorizer) Can(ctx context.Context, check authkit.AuthorizationCheck) (authkit.Decision, error) {
 	if ctxErr := ctx.Err(); ctxErr != nil {
 		return authkit.Decision{}, ctxErr
@@ -56,6 +61,8 @@ func (a *Authorizer) Can(ctx context.Context, check authkit.AuthorizationCheck) 
 	if err != nil {
 		return authkit.Decision{}, err
 	}
+	// Re-check after projection so a context cancelled mid-build surfaces as a cancellation
+	// error rather than running the enforcer against possibly-incomplete request values.
 	if ctxErr := ctx.Err(); ctxErr != nil {
 		return authkit.Decision{}, ctxErr
 	}
@@ -75,6 +82,8 @@ func (a *Authorizer) Can(ctx context.Context, check authkit.AuthorizationCheck) 
 }
 
 // DefaultRequestBuilder projects check to the classic Casbin sub, obj, act request.
+// Missing principal ID, action, or resource type are fail-closed: the projection errors out
+// rather than producing an ambiguous Casbin request that could match a permissive policy.
 func DefaultRequestBuilder(check authkit.AuthorizationCheck) ([]any, error) {
 	if check.Principal.ID == "" {
 		return nil, errors.New("casbin: principal ID is required")
@@ -89,7 +98,11 @@ func DefaultRequestBuilder(check authkit.AuthorizationCheck) ([]any, error) {
 	return []any{check.Principal.ID, resourceObject(check.Resource), check.Action}, nil
 }
 
+// resourceObject renders an authkit.Resource as the Casbin obj value, formatted as
+// "type:id" when an ID is present and "type" alone when it is not.
 func resourceObject(resource authkit.Resource) string {
+	// Resources without an ID identify a type-level target (e.g. a collection or singleton);
+	// the policy is expected to match on the type alone in that case.
 	if resource.ID == "" {
 		return resource.Type
 	}
