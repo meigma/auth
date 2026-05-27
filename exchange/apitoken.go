@@ -107,4 +107,3 @@ func (e *APITokenExchanger) Exchange(ctx context.Context, req APITokenRequest) (
 		AccessToken: accessToken,
 	}, nil
 }
-
