@@ -8,6 +8,7 @@ import (
 	"testing"
 
 	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/mock"
 	"github.com/stretchr/testify/require"
 
 	"github.com/meigma/authkit"
@@ -16,6 +17,7 @@ import (
 	"github.com/meigma/authkit/authz/role"
 	"github.com/meigma/authkit/http/auth"
 	"github.com/meigma/authkit/internal/authtest"
+	authkitmocks "github.com/meigma/authkit/mocks/authkit"
 	"github.com/meigma/authkit/store/memory"
 )
 
@@ -37,24 +39,30 @@ func TestAuthorizerCan(t *testing.T) {
 
 	tests := []struct {
 		name        string
-		resolver    *fakeActionResolver
+		setupMock   func(resolver *authkitmocks.PrincipalActionResolver)
 		check       authkit.AuthorizationCheck
 		assertError func(t *testing.T, err error)
 		want        authkit.Decision
 	}{
 		{
-			name:     "allows granted action",
-			resolver: &fakeActionResolver{actions: []string{"notes:write", testAction}},
-			check:    testCheck(),
+			name: "allows granted action",
+			setupMock: func(resolver *authkitmocks.PrincipalActionResolver) {
+				resolver.EXPECT().ResolvePrincipalActions(mock.Anything, testPrincipalID).
+					Return([]string{"notes:write", testAction}, nil)
+			},
+			check: testCheck(),
 			assertError: func(t *testing.T, err error) {
 				require.NoError(t, err)
 			},
 			want: authkit.Decision{Allowed: true},
 		},
 		{
-			name:     "denies ungranted action",
-			resolver: &fakeActionResolver{actions: []string{"notes:write"}},
-			check:    testCheck(),
+			name: "denies ungranted action",
+			setupMock: func(resolver *authkitmocks.PrincipalActionResolver) {
+				resolver.EXPECT().ResolvePrincipalActions(mock.Anything, testPrincipalID).
+					Return([]string{"notes:write"}, nil)
+			},
+			check: testCheck(),
 			assertError: func(t *testing.T, err error) {
 				require.NoError(t, err)
 			},
@@ -64,8 +72,8 @@ func TestAuthorizerCan(t *testing.T) {
 			},
 		},
 		{
-			name:     "rejects missing principal ID",
-			resolver: &fakeActionResolver{actions: []string{testAction}},
+			name:      "rejects missing principal ID",
+			setupMock: func(_ *authkitmocks.PrincipalActionResolver) {},
 			check: authkit.AuthorizationCheck{
 				Action: testAction,
 			},
@@ -74,8 +82,8 @@ func TestAuthorizerCan(t *testing.T) {
 			},
 		},
 		{
-			name:     "rejects missing action",
-			resolver: &fakeActionResolver{actions: []string{testAction}},
+			name:      "rejects missing action",
+			setupMock: func(_ *authkitmocks.PrincipalActionResolver) {},
 			check: authkit.AuthorizationCheck{
 				Principal: testPrincipal(),
 			},
@@ -84,9 +92,12 @@ func TestAuthorizerCan(t *testing.T) {
 			},
 		},
 		{
-			name:     "propagates resolver error",
-			resolver: &fakeActionResolver{err: resolverErr},
-			check:    testCheck(),
+			name: "propagates resolver error",
+			setupMock: func(resolver *authkitmocks.PrincipalActionResolver) {
+				resolver.EXPECT().ResolvePrincipalActions(mock.Anything, testPrincipalID).
+					Return(nil, resolverErr)
+			},
+			check: testCheck(),
 			assertError: func(t *testing.T, err error) {
 				require.ErrorIs(t, err, resolverErr)
 			},
@@ -95,22 +106,22 @@ func TestAuthorizerCan(t *testing.T) {
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			authorizer, err := role.NewAuthorizer(tt.resolver)
+			resolver := authkitmocks.NewPrincipalActionResolver(t)
+			tt.setupMock(resolver)
+			authorizer, err := role.NewAuthorizer(resolver)
 			require.NoError(t, err)
 
 			decision, err := authorizer.Can(context.Background(), tt.check)
 
 			tt.assertError(t, err)
 			assert.Equal(t, tt.want, decision)
-			if err == nil {
-				assert.Equal(t, []string{tt.check.Principal.ID}, tt.resolver.requests)
-			}
 		})
 	}
 }
 
 func TestAuthorizerRespectsContextCancellation(t *testing.T) {
-	authorizer, err := role.NewAuthorizer(&fakeActionResolver{actions: []string{testAction}})
+	resolver := authkitmocks.NewPrincipalActionResolver(t)
+	authorizer, err := role.NewAuthorizer(resolver)
 	require.NoError(t, err)
 	ctx, cancel := context.WithCancel(context.Background())
 	cancel()
@@ -175,24 +186,6 @@ func TestAuthorizerAllowsHTTPMiddlewareThroughAccessJWT(t *testing.T) {
 	mux.ServeHTTP(recorder, req)
 
 	assert.Equal(t, http.StatusNoContent, recorder.Code)
-}
-
-type fakeActionResolver struct {
-	actions  []string
-	requests []string
-	err      error
-}
-
-func (f *fakeActionResolver) ResolvePrincipalActions(
-	_ context.Context,
-	principalID string,
-) ([]string, error) {
-	f.requests = append(f.requests, principalID)
-	if f.err != nil {
-		return nil, f.err
-	}
-
-	return f.actions, nil
 }
 
 func testCheck() authkit.AuthorizationCheck {

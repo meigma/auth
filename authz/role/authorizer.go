@@ -8,9 +8,15 @@ import (
 	"github.com/meigma/authkit"
 )
 
+// deniedReason is the Decision.Reason returned when the principal's effective actions
+// do not include the requested action.
 const deniedReason = "action not granted"
 
-// Authorizer authorizes checks from effective principal actions.
+// Compile-time assertion that *Authorizer satisfies the authkit.Authorizer port.
+var _ authkit.Authorizer = (*Authorizer)(nil)
+
+// Authorizer decides authorization checks by matching check.Action against the principal's
+// effective actions returned by the configured PrincipalActionResolver.
 type Authorizer struct {
 	resolver authkit.PrincipalActionResolver
 }
@@ -42,6 +48,8 @@ func (a *Authorizer) Can(ctx context.Context, check authkit.AuthorizationCheck) 
 	if err != nil {
 		return authkit.Decision{}, err
 	}
+	// Re-check after the external call so a context cancelled mid-resolution surfaces as a
+	// cancellation error rather than an authorization decision derived from stale state.
 	if err := ctx.Err(); err != nil {
 		return authkit.Decision{}, err
 	}
