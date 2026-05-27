@@ -9,7 +9,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/meigma/authkit"
-	"github.com/meigma/authkit/apikey"
+	"github.com/meigma/authkit/proof/apikey"
 )
 
 // runTokenSuite exercises API token storage including create, find, last-used

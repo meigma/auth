@@ -91,7 +91,7 @@ request data, token claims, or provider-specific groups into authorization
 facts. Applications choose the facts they trust and pass them explicitly.
 
 Local roles are admin-managed and grant action strings to principals through
-role membership. The `roleauth` adapter checks only the principal's effective
+role membership. The `authz/role` adapter checks only the principal's effective
 action set; it does not inspect resources, facts, or provider metadata.
 
 Initial role assignment from provisioning rules is a bootstrap operation, not a

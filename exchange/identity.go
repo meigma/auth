@@ -6,7 +6,7 @@ import (
 	"fmt"
 
 	"github.com/meigma/authkit"
-	"github.com/meigma/authkit/accessjwt"
+	"github.com/meigma/authkit/access/jwt"
 )
 
 // IdentityExchanger exchanges verified external identities for authkit access JWTs.
@@ -47,7 +47,7 @@ func (e *IdentityExchanger) Exchange(ctx context.Context, req IdentityRequest) (
 		return IdentityResult{}, fmt.Errorf("%w: resolved principal ID is required", authkit.ErrInternal)
 	}
 
-	accessToken, err := e.accessTokens.IssueToken(ctx, accessjwt.IssueRequest{
+	accessToken, err := e.accessTokens.IssueToken(ctx, jwt.IssueRequest{
 		PrincipalID: principal.ID,
 	})
 	if err != nil {

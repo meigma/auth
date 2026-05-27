@@ -11,8 +11,8 @@ import (
 
 	"github.com/meigma/authkit"
 	"github.com/meigma/authkit/exchange"
-	"github.com/meigma/authkit/passkey"
-	passkeysession "github.com/meigma/authkit/passkey/session"
+	"github.com/meigma/authkit/proof/passkey"
+	passkeysession "github.com/meigma/authkit/proof/passkey/session"
 	"github.com/meigma/authkit/testkit/internal/authflow"
 	"github.com/meigma/authkit/testkit/internal/paste"
 )

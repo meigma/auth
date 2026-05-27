@@ -10,7 +10,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/meigma/authkit"
-	"github.com/meigma/authkit/accessjwt"
+	"github.com/meigma/authkit/access/jwt"
 	"github.com/meigma/authkit/exchange"
 )
 
@@ -49,7 +49,7 @@ func TestNewIdentityExchangerValidatesDependencies(t *testing.T) {
 func TestIdentityExchangerExchangesResolvedIdentityForAccessJWT(t *testing.T) {
 	identity := testExchangeIdentity()
 	principal := testExchangePrincipal()
-	accessToken := accessjwt.IssuedToken{
+	accessToken := jwt.IssuedToken{
 		ID:          testTokenID,
 		PrincipalID: principal.ID,
 		Plaintext:   "access.jwt",

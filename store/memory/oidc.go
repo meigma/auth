@@ -3,7 +3,7 @@ package memory
 import (
 	"context"
 
-	"github.com/meigma/authkit/oidc"
+	"github.com/meigma/authkit/proof/oidc"
 )
 
 // TrustProvider stores provider as trusted for its issuer. The provider is

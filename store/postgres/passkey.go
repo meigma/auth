@@ -11,7 +11,7 @@ import (
 	"github.com/jackc/pgx/v5"
 
 	"github.com/meigma/authkit"
-	"github.com/meigma/authkit/passkey"
+	"github.com/meigma/authkit/proof/passkey"
 )
 
 // FindUserByPrincipal returns the passkey user for principalID and rpID, or

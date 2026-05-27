@@ -5,7 +5,7 @@ import (
 
 	"github.com/stretchr/testify/require"
 
-	"github.com/meigma/authkit/oidc"
+	"github.com/meigma/authkit/proof/oidc"
 )
 
 func TestStoreSatisfiesOIDCContracts(t *testing.T) {

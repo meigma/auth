@@ -5,7 +5,7 @@ import (
 
 	"github.com/stretchr/testify/require"
 
-	"github.com/meigma/authkit/passkey"
+	"github.com/meigma/authkit/proof/passkey"
 )
 
 func TestStoreSatisfiesPasskeyContracts(t *testing.T) {

@@ -17,8 +17,8 @@ import (
 	"github.com/testcontainers/testcontainers-go/wait"
 
 	"github.com/meigma/authkit"
-	"github.com/meigma/authkit/httpauth"
-	"github.com/meigma/authkit/oidc"
+	"github.com/meigma/authkit/http/auth"
+	"github.com/meigma/authkit/proof/oidc"
 	authpostgres "github.com/meigma/authkit/store/postgres"
 	testkitpostgres "github.com/meigma/authkit/testkit/internal/store/postgres"
 )
@@ -41,7 +41,7 @@ func TestRuntimeUsesPostgresAuthStore(t *testing.T) {
 	req := httptest.NewRequest(http.MethodGet, "/protected", nil)
 	req.Header.Set("Authorization", bearer(result.AccessToken.Plaintext))
 	runtime.Authenticate(http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) {
-		principal, ok := httpauth.PrincipalFromContext(req.Context())
+		principal, ok := auth.PrincipalFromContext(req.Context())
 		assert.True(t, ok)
 		if ok {
 			assert.Equal(t, runtime.Principal.ID, principal.ID)
@@ -88,7 +88,7 @@ func TestRuntimeUsesPostgresAuthStoreForOIDCExchange(t *testing.T) {
 	req := httptest.NewRequest(http.MethodGet, "/protected", nil)
 	req.Header.Set("Authorization", bearer(result.AccessToken.Plaintext))
 	runtime.Authenticate(http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) {
-		principal, ok := httpauth.PrincipalFromContext(req.Context())
+		principal, ok := auth.PrincipalFromContext(req.Context())
 		assert.True(t, ok)
 		if ok {
 			assert.Equal(t, result.Principal.ID, principal.ID)

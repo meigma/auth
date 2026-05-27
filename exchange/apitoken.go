@@ -6,7 +6,7 @@ import (
 	"fmt"
 
 	"github.com/meigma/authkit"
-	"github.com/meigma/authkit/accessjwt"
+	"github.com/meigma/authkit/access/jwt"
 )
 
 // APITokenExchanger exchanges opaque API tokens for authkit access JWTs.
@@ -54,7 +54,7 @@ func (e *APITokenExchanger) Exchange(ctx context.Context, req APITokenRequest) (
 		return APITokenResult{}, exchangeError("find principal", err)
 	}
 
-	accessToken, err := e.accessTokens.IssueToken(ctx, accessjwt.IssueRequest{
+	accessToken, err := e.accessTokens.IssueToken(ctx, jwt.IssueRequest{
 		PrincipalID: principal.ID,
 	})
 	if err != nil {

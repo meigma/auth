@@ -38,8 +38,8 @@ Authorization receives the resolved principal, an action, a resource, and
 optional decision-time facts. That shape keeps authorization independent from
 the credential that authenticated the request.
 
-authkit provides two authorizer adapters today. `roleauth` checks local
-role-derived actions. `casbin` projects the same authorization check into an
+authkit provides two authorizer adapters today. `authz/role` checks local
+role-derived actions. `authz/casbin` projects the same authorization check into an
 application-owned Casbin model. Both sit behind the same `authkit.Authorizer`
 port.
 
@@ -50,7 +50,7 @@ action vocabulary they enforce at handlers, such as `note:read`, while
 administrators create roles, grant actions to roles, and assign principals to
 roles through application-owned setup paths.
 
-`roleauth` authorizes by resolving the principal's effective action set and
+`authz/role` authorizes by resolving the principal's effective action set and
 checking whether it contains the requested action. It does not derive
 permissions from external identity metadata, provider groups, or token claims.
 
@@ -84,19 +84,19 @@ code.
 
 Adapters sit at the edges:
 
-- `apikey` issues and verifies opaque API tokens.
+- `proof/apikey` issues and verifies opaque API tokens.
 - `exchange` converts verified credentials into access JWTs.
-- `accessjwt` issues and verifies authkit-owned access JWTs.
-- `accessjwtauth` adapts access JWTs to HTTP bearer authentication.
-- `oidc` verifies signed JWT bearer tokens from trusted issuers.
+- `access/jwt` issues and verifies authkit-owned access JWTs.
+- `access/middleware` adapts access JWTs to HTTP bearer authentication.
+- `proof/oidc` verifies signed JWT bearer tokens from trusted issuers.
 - `onboarding` coordinates explicit identity attachment and principal provisioning.
 - `provisioning` can create principals for caller-approved unresolved identities.
-- `httpauth` adapts a pipeline to `net/http`.
-- `httpfacts` provides optional helpers for deriving facts from HTTP requests.
-- `roleauth` authorizes from local role-derived effective actions.
-- `casbin` adapts Casbin enforcement to the `authkit.Authorizer` port.
+- `http/auth` adapts a pipeline to `net/http`.
+- `http/facts` provides optional helpers for deriving facts from HTTP requests.
+- `authz/role` authorizes from local role-derived effective actions.
+- `authz/casbin` adapts Casbin enforcement to the `authkit.Authorizer` port.
 - `store/memory` and `store/postgres` implement storage contracts.
-- `compose` wires common HTTP setups without replacing the lower-level ports.
+- `http/compose` wires common HTTP setups without replacing the lower-level ports.
 
 ## Identity Linking
 
@@ -151,7 +151,7 @@ boundary.
 
 ## HTTP Runtime
 
-`httpauth.Middleware` stores the resolved authentication data in request context.
+`auth.Middleware` stores the resolved authentication data in request context.
 Authorization wrappers extract an authorization request from HTTP request state,
 then pass the resolved principal, action, resource, and facts to the authorizer.
 `RequireAuthorization` authenticates before it calls the extractor, so extractors
@@ -165,7 +165,7 @@ Default HTTP failure mapping is:
 - denied authorization decisions -> `403 Forbidden`
 - unexpected collaborator or extraction failures -> `500 Internal Server Error`
 
-Applications can replace error rendering with `httpauth.WithErrorRenderer`.
+Applications can replace error rendering with `auth.WithErrorRenderer`.
 
 ## Composition Layers
 

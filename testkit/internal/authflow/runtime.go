@@ -14,13 +14,13 @@ import (
 	"github.com/lestrrat-go/jwx/v3/jwk"
 
 	"github.com/meigma/authkit"
-	"github.com/meigma/authkit/accessjwt"
-	"github.com/meigma/authkit/apikey"
-	"github.com/meigma/authkit/compose"
+	"github.com/meigma/authkit/access/jwt"
 	"github.com/meigma/authkit/exchange"
-	"github.com/meigma/authkit/httpauth"
-	"github.com/meigma/authkit/oidc"
-	"github.com/meigma/authkit/passkey"
+	"github.com/meigma/authkit/http/auth"
+	"github.com/meigma/authkit/http/compose"
+	"github.com/meigma/authkit/proof/apikey"
+	"github.com/meigma/authkit/proof/oidc"
+	"github.com/meigma/authkit/proof/passkey"
 	"github.com/meigma/authkit/provisioning"
 )
 
@@ -79,7 +79,7 @@ type Store interface {
 // Runtime contains the authkit components used by testkit HTTP handlers.
 type Runtime struct {
 	// Middleware authenticates requests carrying authkit access JWTs.
-	Middleware *httpauth.Middleware
+	Middleware *auth.Middleware
 
 	pipeline *authkit.Pipeline
 
@@ -234,8 +234,8 @@ func NewRuntime(ctx context.Context, store Store, opts ...Option) (*Runtime, err
 			compose.AccessJWT(accessVerifier, store),
 		},
 		Authorizer: pasteAuthorizer{},
-		MiddlewareOptions: []httpauth.Option{
-			httpauth.WithErrorRenderer(renderAuthError),
+		MiddlewareOptions: []auth.Option{
+			auth.WithErrorRenderer(renderAuthError),
 		},
 	})
 	if err != nil {
@@ -398,7 +398,7 @@ func (r *Runtime) AuthorizeAuthenticated(
 }
 
 // SetAccessCookie writes the temporary testkit access JWT cookie.
-func SetAccessCookie(w http.ResponseWriter, token accessjwt.IssuedToken) {
+func SetAccessCookie(w http.ResponseWriter, token jwt.IssuedToken) {
 	http.SetCookie(w, &http.Cookie{
 		Name:     CookieName,
 		Value:    token.Plaintext,
@@ -527,7 +527,7 @@ func principalStringAttribute(principal authkit.Principal, name string) string {
 
 func newAccessJWTIssuerAndVerifier(
 	clock func() time.Time,
-) (*accessjwt.Issuer, *accessjwt.Verifier, error) {
+) (*jwt.Issuer, *jwt.Verifier, error) {
 	rawKey, err := rsa.GenerateKey(rand.Reader, rsaKeyBits)
 	if err != nil {
 		return nil, nil, fmt.Errorf("authflow: generate access JWT key: %w", err)
@@ -551,7 +551,7 @@ func newAccessJWTIssuerAndVerifier(
 		return nil, nil, fmt.Errorf("authflow: build access JWT key set: %w", addErr)
 	}
 
-	issuer, err := accessjwt.NewIssuer(accessjwt.IssuerOptions{
+	issuer, err := jwt.NewIssuer(jwt.IssuerOptions{
 		Issuer:     accessJWTIssuer,
 		Audience:   accessJWTAudience,
 		TTL:        AccessTokenTTL,
@@ -561,7 +561,7 @@ func newAccessJWTIssuerAndVerifier(
 	if err != nil {
 		return nil, nil, fmt.Errorf("authflow: create access JWT issuer: %w", err)
 	}
-	verifier, err := accessjwt.NewVerifier(accessjwt.VerifierOptions{
+	verifier, err := jwt.NewVerifier(jwt.VerifierOptions{
 		Issuer:   accessJWTIssuer,
 		Audience: accessJWTAudience,
 		KeySet:   keySet,

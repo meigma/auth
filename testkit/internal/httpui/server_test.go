@@ -21,14 +21,14 @@ import (
 
 	"github.com/lestrrat-go/jwx/v3/jwa"
 	"github.com/lestrrat-go/jwx/v3/jwk"
-	"github.com/lestrrat-go/jwx/v3/jwt"
+	jwxjwt "github.com/lestrrat-go/jwx/v3/jwt"
 
 	"github.com/meigma/authkit"
-	"github.com/meigma/authkit/accessjwt"
+	"github.com/meigma/authkit/access/jwt"
 	"github.com/meigma/authkit/exchange"
-	"github.com/meigma/authkit/oidc"
-	"github.com/meigma/authkit/passkey"
-	passkeysession "github.com/meigma/authkit/passkey/session"
+	"github.com/meigma/authkit/proof/oidc"
+	"github.com/meigma/authkit/proof/passkey"
+	passkeysession "github.com/meigma/authkit/proof/passkey/session"
 	authmemory "github.com/meigma/authkit/store/memory"
 	"github.com/meigma/authkit/testkit/internal/authflow"
 	"github.com/meigma/authkit/testkit/internal/paste"
@@ -245,7 +245,7 @@ func TestServerPasskeyLoginFinishSetsAccessCookie(t *testing.T) {
 	auth := &fakeAuthRuntime{
 		finishPasskeyLoginResult: exchange.IdentityResult{
 			Principal: authkit.Principal{ID: "principal-1"},
-			AccessToken: accessjwt.IssuedToken{
+			AccessToken: jwt.IssuedToken{
 				Plaintext:   "access-token",
 				PrincipalID: "principal-1",
 				ExpiresAt:   fixedTime().Add(time.Hour),
@@ -358,7 +358,7 @@ func TestServerRejectsPasskeyLoginFinishCeremonyFailures(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			auth := &fakeAuthRuntime{
 				finishPasskeyLoginResult: exchange.IdentityResult{
-					AccessToken: accessjwt.IssuedToken{
+					AccessToken: jwt.IssuedToken{
 						Plaintext:   "access-token",
 						PrincipalID: "principal-1",
 						ExpiresAt:   fixedTime().Add(time.Hour),
@@ -1404,7 +1404,7 @@ func (i *testIssuer) provider() oidc.Provider {
 func (i *testIssuer) sign(t *testing.T, req oidcTokenRequest) string {
 	t.Helper()
 
-	builder := jwt.NewBuilder().
+	builder := jwxjwt.NewBuilder().
 		Issuer(i.issuer).
 		Subject(req.subject).
 		Audience(req.audiences).
@@ -1416,7 +1416,7 @@ func (i *testIssuer) sign(t *testing.T, req oidcTokenRequest) string {
 
 	token, err := builder.Build()
 	require.NoError(t, err)
-	signed, err := jwt.Sign(token, jwt.WithKey(jwa.RS256(), i.signingKey))
+	signed, err := jwxjwt.Sign(token, jwxjwt.WithKey(jwa.RS256(), i.signingKey))
 	require.NoError(t, err)
 
 	return string(signed)

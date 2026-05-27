@@ -11,7 +11,7 @@ principal, action, and resource.
 ## Prerequisites
 
 - An `authkit.Pipeline`
-- An `httpauth.Middleware`
+- An `auth.Middleware`
 - An authorizer that uses facts, such as a Casbin adapter with a custom request
   builder
 
@@ -42,13 +42,13 @@ request context when it needs to load application-owned resource state.
 
 ## Merge HTTP Facts
 
-Use `httpfacts` helpers for common request values:
+Use `http/facts` helpers for common request values:
 
 ```go
 facts := authkit.MergeFacts(
-	httpfacts.Method(req),
-	httpfacts.PathValue(req, "tenantID"),
-	httpfacts.Header(req, "X-Request-Source"),
+	facts.Method(req),
+	facts.PathValue(req, "tenantID"),
+	facts.Header(req, "X-Request-Source"),
 	authkit.Facts{
 		"resource.owner_id": note.OwnerID,
 	},
@@ -63,7 +63,7 @@ Load app-owned facts only after the request is authenticated:
 
 ```go
 func extractNoteAuthorization(req *http.Request) (authkit.AuthorizationRequest, error) {
-	authentication, ok := httpauth.AuthenticationFromContext(req.Context())
+	authentication, ok := auth.AuthenticationFromContext(req.Context())
 	if !ok {
 		return authkit.AuthorizationRequest{}, errors.New("missing authentication")
 	}

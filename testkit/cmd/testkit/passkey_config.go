@@ -5,7 +5,7 @@ import (
 	"net"
 	"strings"
 
-	"github.com/meigma/authkit/passkey"
+	"github.com/meigma/authkit/proof/passkey"
 	"github.com/meigma/authkit/testkit/internal/authflow"
 )
 

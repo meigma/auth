@@ -10,7 +10,7 @@ import (
 	"github.com/lestrrat-go/jwx/v3/jwk"
 	"github.com/stretchr/testify/require"
 
-	"github.com/meigma/authkit/accessjwt"
+	"github.com/meigma/authkit/access/jwt"
 )
 
 const (
@@ -53,7 +53,7 @@ func WithAccessJWTTokenID(tokenID func() (string, error)) AccessJWTOption {
 func NewAccessJWTIssuerAndVerifier(
 	t testing.TB,
 	opts ...AccessJWTOption,
-) (*accessjwt.Issuer, *accessjwt.Verifier) {
+) (*jwt.Issuer, *jwt.Verifier) {
 	t.Helper()
 
 	cfg := accessJWTConfig{
@@ -79,7 +79,7 @@ func NewAccessJWTIssuerAndVerifier(
 	keySet := jwk.NewSet()
 	require.NoError(t, keySet.AddKey(publicKey))
 
-	issuer, err := accessjwt.NewIssuer(accessjwt.IssuerOptions{
+	issuer, err := jwt.NewIssuer(jwt.IssuerOptions{
 		Issuer:     cfg.issuer,
 		Audience:   cfg.audience,
 		TTL:        time.Hour,
@@ -88,7 +88,7 @@ func NewAccessJWTIssuerAndVerifier(
 		TokenID:    cfg.tokenID,
 	})
 	require.NoError(t, err)
-	verifier, err := accessjwt.NewVerifier(accessjwt.VerifierOptions{
+	verifier, err := jwt.NewVerifier(jwt.VerifierOptions{
 		Issuer:   cfg.issuer,
 		Audience: cfg.audience,
 		KeySet:   keySet,
