@@ -22,3 +22,17 @@ packages:
           pkgname: authkitmocks
           dir: mocks/authkit
           filename: principal_resolver.go
+      PrincipalAuthenticator:
+        config:
+          template: testify
+          structname: PrincipalAuthenticator
+          pkgname: authkitmocks
+          dir: mocks/authkit
+          filename: principal_authenticator.go
+      Authorizer:
+        config:
+          template: testify
+          structname: Authorizer
+          pkgname: authkitmocks
+          dir: mocks/authkit
+          filename: authorizer.go

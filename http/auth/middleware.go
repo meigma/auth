@@ -108,6 +108,8 @@ func (m *Middleware) RequireAuthorization(
 			}
 
 			authenticatedReq := req.WithContext(contextWithAuthentication(req.Context(), authentication))
+			// A nil extractor is a caller-construction bug, not an authorization decision; report
+			// as ErrInternal so the renderer maps it to 500 rather than 403.
 			if extract == nil {
 				m.renderer(
 					w,
@@ -119,6 +121,8 @@ func (m *Middleware) RequireAuthorization(
 			}
 
 			authorizationRequest, err := extract(authenticatedReq)
+			// Extractor failures are caller-side bugs (e.g. malformed routing data) rather than
+			// authorization denials; wrap as ErrInternal to keep the 401/403 envelope honest.
 			if err != nil {
 				m.renderer(
 					w,
