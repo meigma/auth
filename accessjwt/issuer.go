@@ -11,7 +11,7 @@ import (
 	"github.com/lestrrat-go/jwx/v3/jwa"
 	"github.com/lestrrat-go/jwx/v3/jwk"
 	"github.com/lestrrat-go/jwx/v3/jws"
-	"github.com/lestrrat-go/jwx/v3/jwt"
+	jwxjwt "github.com/lestrrat-go/jwx/v3/jwt"
 )
 
 // Issuer issues signed authkit access JWTs.
@@ -90,7 +90,7 @@ func (i *Issuer) IssueToken(ctx context.Context, req IssueRequest) (IssuedToken,
 
 	issuedAt := i.clock()
 	expiresAt := issuedAt.Add(i.ttl)
-	token, err := jwt.NewBuilder().
+	token, err := jwxjwt.NewBuilder().
 		Issuer(i.issuer).
 		Subject(req.PrincipalID).
 		Audience([]string{i.audience}).
@@ -107,9 +107,9 @@ func (i *Issuer) IssueToken(ctx context.Context, req IssueRequest) (IssuedToken,
 		return IssuedToken{}, fmt.Errorf("accessjwt: set token type: %w", headerErr)
 	}
 
-	signed, err := jwt.Sign(
+	signed, err := jwxjwt.Sign(
 		token,
-		jwt.WithKey(i.algorithm, i.signingKey, jws.WithProtectedHeaders(headers)),
+		jwxjwt.WithKey(i.algorithm, i.signingKey, jws.WithProtectedHeaders(headers)),
 	)
 	if err != nil {
 		return IssuedToken{}, fmt.Errorf("accessjwt: sign token: %w", err)

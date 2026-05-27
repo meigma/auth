@@ -12,7 +12,7 @@ import (
 	"github.com/lestrrat-go/jwx/v3/jwa"
 	"github.com/lestrrat-go/jwx/v3/jwk"
 	"github.com/lestrrat-go/jwx/v3/jws"
-	"github.com/lestrrat-go/jwx/v3/jwt"
+	jwxjwt "github.com/lestrrat-go/jwx/v3/jwt"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
@@ -416,13 +416,13 @@ func signToken(
 	key := newRSAKey(t, keyID, algorithmName)
 	algorithm, err := signatureAlgorithm(algorithmName)
 	require.NoError(t, err)
-	token := jwt.New()
+	token := jwxjwt.New()
 	for name, value := range claims {
 		require.NoError(t, token.Set(name, value))
 	}
 	headers := jws.NewHeaders()
 	require.NoError(t, headers.Set(jws.TypeKey, tokenType))
-	signed, err := jwt.Sign(token, jwt.WithKey(algorithm, key, jws.WithProtectedHeaders(headers)))
+	signed, err := jwxjwt.Sign(token, jwxjwt.WithKey(algorithm, key, jws.WithProtectedHeaders(headers)))
 	require.NoError(t, err)
 
 	return string(signed)
@@ -438,7 +438,7 @@ func signTokenWithHeaders(
 
 	algorithm, err := signatureAlgorithm(DefaultAlgorithm)
 	require.NoError(t, err)
-	token := jwt.New()
+	token := jwxjwt.New()
 	for name, value := range claims {
 		require.NoError(t, token.Set(name, value))
 	}
@@ -447,7 +447,7 @@ func signTokenWithHeaders(
 	if mutate != nil {
 		mutate(headers)
 	}
-	signed, err := jwt.Sign(token, jwt.WithKey(algorithm, key, jws.WithProtectedHeaders(headers)))
+	signed, err := jwxjwt.Sign(token, jwxjwt.WithKey(algorithm, key, jws.WithProtectedHeaders(headers)))
 	require.NoError(t, err)
 
 	return string(signed)
@@ -456,7 +456,7 @@ func signTokenWithHeaders(
 func signTokenWithoutType(t *testing.T, claims map[string]any) string {
 	t.Helper()
 
-	token := jwt.New()
+	token := jwxjwt.New()
 	for name, value := range claims {
 		require.NoError(t, token.Set(name, value))
 	}
@@ -492,13 +492,13 @@ func hmacSignedToken(t *testing.T, claims map[string]any) string {
 	key, err := jwk.Import([]byte("secret"))
 	require.NoError(t, err)
 	require.NoError(t, key.Set(jwk.KeyIDKey, testKeyID))
-	token := jwt.New()
+	token := jwxjwt.New()
 	for name, value := range claims {
 		require.NoError(t, token.Set(name, value))
 	}
 	headers := jws.NewHeaders()
 	require.NoError(t, headers.Set(jws.TypeKey, TokenType))
-	signed, err := jwt.Sign(token, jwt.WithKey(jwa.HS256(), key, jws.WithProtectedHeaders(headers)))
+	signed, err := jwxjwt.Sign(token, jwxjwt.WithKey(jwa.HS256(), key, jws.WithProtectedHeaders(headers)))
 	require.NoError(t, err)
 
 	return string(signed)
@@ -508,12 +508,12 @@ func baseClaims() map[string]any {
 	now := fixedTime()
 
 	return map[string]any{
-		jwt.IssuerKey:     testIssuer,
-		jwt.SubjectKey:    testPrincipalID,
-		jwt.AudienceKey:   []string{testAudience},
-		jwt.IssuedAtKey:   now,
-		jwt.ExpirationKey: now.Add(time.Hour),
-		jwt.JwtIDKey:      testTokenID,
+		jwxjwt.IssuerKey:     testIssuer,
+		jwxjwt.SubjectKey:    testPrincipalID,
+		jwxjwt.AudienceKey:   []string{testAudience},
+		jwxjwt.IssuedAtKey:   now,
+		jwxjwt.ExpirationKey: now.Add(time.Hour),
+		jwxjwt.JwtIDKey:      testTokenID,
 	}
 }
 
@@ -540,21 +540,21 @@ func assertProtectedHeader(t *testing.T, plaintext string, tokenType string, alg
 func assertNoAuthorizationClaims(t *testing.T, plaintext string, keySet jwk.Set) {
 	t.Helper()
 
-	token, err := jwt.Parse(
+	token, err := jwxjwt.Parse(
 		[]byte(plaintext),
-		jwt.WithKeySet(keySet),
-		jwt.WithIssuer(testIssuer),
-		jwt.WithAudience(testAudience),
-		jwt.WithClock(jwt.ClockFunc(fixedTime)),
+		jwxjwt.WithKeySet(keySet),
+		jwxjwt.WithIssuer(testIssuer),
+		jwxjwt.WithAudience(testAudience),
+		jwxjwt.WithClock(jwxjwt.ClockFunc(fixedTime)),
 	)
 	require.NoError(t, err)
 	assert.ElementsMatch(t, []string{
-		jwt.AudienceKey,
-		jwt.ExpirationKey,
-		jwt.IssuedAtKey,
-		jwt.IssuerKey,
-		jwt.JwtIDKey,
-		jwt.SubjectKey,
+		jwxjwt.AudienceKey,
+		jwxjwt.ExpirationKey,
+		jwxjwt.IssuedAtKey,
+		jwxjwt.IssuerKey,
+		jwxjwt.JwtIDKey,
+		jwxjwt.SubjectKey,
 	}, token.Keys())
 	assert.False(t, token.Has("roles"))
 	assert.False(t, token.Has("permissions"))

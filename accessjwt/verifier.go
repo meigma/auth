@@ -9,7 +9,7 @@ import (
 	"github.com/lestrrat-go/jwx/v3/jwa"
 	"github.com/lestrrat-go/jwx/v3/jwk"
 	"github.com/lestrrat-go/jwx/v3/jws"
-	"github.com/lestrrat-go/jwx/v3/jwt"
+	jwxjwt "github.com/lestrrat-go/jwx/v3/jwt"
 
 	"github.com/meigma/authkit"
 )
@@ -80,17 +80,17 @@ func (v *Verifier) VerifyToken(ctx context.Context, plaintext string) (VerifiedT
 		return VerifiedToken{}, unauthenticated(err.Error())
 	}
 
-	token, err := jwt.Parse(
+	token, err := jwxjwt.Parse(
 		[]byte(plaintext),
-		jwt.WithKeySet(v.keySet),
-		jwt.WithIssuer(v.issuer),
-		jwt.WithAudience(v.audience),
-		jwt.WithRequiredClaim(jwt.SubjectKey),
-		jwt.WithRequiredClaim(jwt.JwtIDKey),
-		jwt.WithRequiredClaim(jwt.IssuedAtKey),
-		jwt.WithRequiredClaim(jwt.ExpirationKey),
-		jwt.WithClock(jwt.ClockFunc(v.clock)),
-		jwt.WithAcceptableSkew(v.acceptableSkew),
+		jwxjwt.WithKeySet(v.keySet),
+		jwxjwt.WithIssuer(v.issuer),
+		jwxjwt.WithAudience(v.audience),
+		jwxjwt.WithRequiredClaim(jwxjwt.SubjectKey),
+		jwxjwt.WithRequiredClaim(jwxjwt.JwtIDKey),
+		jwxjwt.WithRequiredClaim(jwxjwt.IssuedAtKey),
+		jwxjwt.WithRequiredClaim(jwxjwt.ExpirationKey),
+		jwxjwt.WithClock(jwxjwt.ClockFunc(v.clock)),
+		jwxjwt.WithAcceptableSkew(v.acceptableSkew),
 	)
 	if err != nil {
 		return VerifiedToken{}, unauthenticated("JWT verification failed")
@@ -141,7 +141,7 @@ func (v *Verifier) validateProtectedHeaders(raw []byte) error {
 	return nil
 }
 
-func (v *Verifier) verifiedToken(token jwt.Token) (VerifiedToken, error) {
+func (v *Verifier) verifiedToken(token jwxjwt.Token) (VerifiedToken, error) {
 	principalID, ok := token.Subject()
 	if !ok || principalID == "" {
 		return VerifiedToken{}, errors.New("subject claim is required")
