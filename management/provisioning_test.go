@@ -16,14 +16,7 @@ import (
 
 func TestServiceProvisioningRuleMethods(t *testing.T) {
 	rule := provisioningRule()
-	createReq := authkit.CreateProvisioningRuleRequest{
-		ID:            rule.ID,
-		DisplayName:   rule.DisplayName,
-		Provider:      rule.Provider,
-		Condition:     rule.Condition,
-		AssignRoleIDs: rule.AssignRoleIDs,
-		Enabled:       rule.Enabled,
-	}
+	createReq := authkit.CreateProvisioningRuleRequest(rule)
 	updateReq := authkit.UpdateProvisioningRuleRequest{
 		ID:            rule.ID,
 		DisplayName:   "Updated",

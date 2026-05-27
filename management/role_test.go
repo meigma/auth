@@ -20,11 +20,7 @@ func TestServiceCreateRole(t *testing.T) {
 		DisplayName: "Notes reader",
 		Description: "Can read notes.",
 	}
-	req := authkit.CreateRoleRequest{
-		ID:          want.ID,
-		DisplayName: want.DisplayName,
-		Description: want.Description,
-	}
+	req := authkit.CreateRoleRequest(want)
 	creator := authkitmocks.NewRoleCreator(t)
 	creator.EXPECT().CreateRole(mock.Anything, req).Return(want, nil)
 	service := management.NewService(management.Options{RoleCreator: creator})
