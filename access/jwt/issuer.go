@@ -117,7 +117,7 @@ func (i *Issuer) IssueToken(ctx context.Context, req IssueRequest) (IssuedToken,
 
 	return IssuedToken{
 		ID:          tokenID,
-		Plaintext:   string(signed),
+		JWT:         string(signed),
 		PrincipalID: req.PrincipalID,
 		IssuedAt:    issuedAt,
 		ExpiresAt:   expiresAt,

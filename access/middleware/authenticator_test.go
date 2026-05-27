@@ -71,7 +71,7 @@ func TestAuthenticatorAuthenticatesAccessJWT(t *testing.T) {
 		PrincipalID: principal.ID,
 	})
 	require.NoError(t, err)
-	req := requestWithBearer(issued.Plaintext)
+	req := requestWithBearer(issued.JWT)
 
 	authentication, err := authenticator.AuthenticatePrincipal(context.Background(), req)
 
@@ -126,12 +126,12 @@ func TestAuthenticatorRejectsInvalidRequests(t *testing.T) {
 		req  *http.Request
 	}{
 		{name: "missing bearer", req: httptest.NewRequest(http.MethodGet, "/", nil)},
-		{name: "malformed bearer", req: requestWithAuthorization("Basic " + valid.Plaintext)},
+		{name: "malformed bearer", req: requestWithAuthorization("Basic " + valid.JWT)},
 		{name: "invalid JWT", req: requestWithBearer("not-a-jwt")},
-		{name: "expired JWT", req: requestWithBearer(expired.Plaintext)},
-		{name: "wrong issuer", req: requestWithBearer(wrongIssuerToken.Plaintext)},
-		{name: "wrong audience", req: requestWithBearer(wrongAudienceToken.Plaintext)},
-		{name: "missing principal", req: requestWithBearer(missingPrincipal.Plaintext)},
+		{name: "expired JWT", req: requestWithBearer(expired.JWT)},
+		{name: "wrong issuer", req: requestWithBearer(wrongIssuerToken.JWT)},
+		{name: "wrong audience", req: requestWithBearer(wrongAudienceToken.JWT)},
+		{name: "missing principal", req: requestWithBearer(missingPrincipal.JWT)},
 	}
 
 	for _, tt := range tests {

@@ -115,7 +115,7 @@ func TestNewHTTPWithAccessJWTAuthenticatesPrincipals(t *testing.T) {
 	})
 	require.NoError(t, err)
 
-	authentication, err := kit.Pipeline.Authenticate(ctx, requestWithBearer(issued.Plaintext))
+	authentication, err := kit.Pipeline.Authenticate(ctx, requestWithBearer(issued.JWT))
 
 	require.NoError(t, err)
 	assert.Equal(t, principal.ID, authentication.Principal.ID)

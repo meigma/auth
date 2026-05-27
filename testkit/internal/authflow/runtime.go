@@ -401,7 +401,7 @@ func (r *Runtime) AuthorizeAuthenticated(
 func SetAccessCookie(w http.ResponseWriter, token jwt.IssuedToken) {
 	http.SetCookie(w, &http.Cookie{
 		Name:     CookieName,
-		Value:    token.Plaintext,
+		Value:    token.JWT,
 		Path:     accessCookiePath,
 		Expires:  token.ExpiresAt,
 		MaxAge:   accessCookieMaxAge,

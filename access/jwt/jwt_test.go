@@ -173,11 +173,11 @@ func TestIssueAndVerifyToken(t *testing.T) {
 	assert.Equal(t, testPrincipalID, issued.PrincipalID)
 	assert.Equal(t, fixedTime(), issued.IssuedAt)
 	assert.Equal(t, fixedTime().Add(time.Hour), issued.ExpiresAt)
-	assert.NotEmpty(t, issued.Plaintext)
-	assertProtectedHeader(t, issued.Plaintext, TokenType, DefaultAlgorithm, testKeyID)
-	assertNoAuthorizationClaims(t, issued.Plaintext, keySet)
+	assert.NotEmpty(t, issued.JWT)
+	assertProtectedHeader(t, issued.JWT, TokenType, DefaultAlgorithm, testKeyID)
+	assertNoAuthorizationClaims(t, issued.JWT, keySet)
 
-	verified, err := verifier.VerifyToken(context.Background(), issued.Plaintext)
+	verified, err := verifier.VerifyToken(context.Background(), issued.JWT)
 	require.NoError(t, err)
 
 	assert.Equal(t, testTokenID, verified.ID)
@@ -293,7 +293,7 @@ func TestVerifiedTokenUsesStorageBackedAuthorization(t *testing.T) {
 		PrincipalID: principal.ID,
 	})
 	require.NoError(t, err)
-	verified, err := verifier.VerifyToken(context.Background(), issued.Plaintext)
+	verified, err := verifier.VerifyToken(context.Background(), issued.JWT)
 	require.NoError(t, err)
 	loaded, err := store.FindPrincipal(context.Background(), verified.PrincipalID)
 	require.NoError(t, err)
@@ -373,7 +373,7 @@ func issueTokenWithOptions(t *testing.T, mutate func(*IssuerOptions)) string {
 	issuer, err := NewIssuer(issuerOptions(privateKey, mutate))
 	require.NoError(t, err)
 
-	return issueToken(t, issuer).Plaintext
+	return issueToken(t, issuer).JWT
 }
 
 func issueTokenWithClock(t *testing.T, now time.Time) string {
@@ -393,7 +393,7 @@ func issueWithWrongSignature(t *testing.T) string {
 	issuer, err := NewIssuer(issuerOptions(privateKey, nil))
 	require.NoError(t, err)
 
-	return issueToken(t, issuer).Plaintext
+	return issueToken(t, issuer).JWT
 }
 
 func issueWithWrongKeyID(t *testing.T) string {

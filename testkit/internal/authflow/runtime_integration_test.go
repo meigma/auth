@@ -39,7 +39,7 @@ func TestRuntimeUsesPostgresAuthStore(t *testing.T) {
 
 	recorder := httptest.NewRecorder()
 	req := httptest.NewRequest(http.MethodGet, "/protected", nil)
-	req.Header.Set("Authorization", bearer(result.AccessToken.Plaintext))
+	req.Header.Set("Authorization", bearer(result.AccessToken.JWT))
 	runtime.Authenticate(http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) {
 		principal, ok := auth.PrincipalFromContext(req.Context())
 		assert.True(t, ok)
@@ -86,7 +86,7 @@ func TestRuntimeUsesPostgresAuthStoreForOIDCExchange(t *testing.T) {
 
 	recorder := httptest.NewRecorder()
 	req := httptest.NewRequest(http.MethodGet, "/protected", nil)
-	req.Header.Set("Authorization", bearer(result.AccessToken.Plaintext))
+	req.Header.Set("Authorization", bearer(result.AccessToken.JWT))
 	runtime.Authenticate(http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) {
 		principal, ok := auth.PrincipalFromContext(req.Context())
 		assert.True(t, ok)

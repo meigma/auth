@@ -28,8 +28,8 @@ type IssuedToken struct {
 	// ID is the token's jti claim.
 	ID string
 
-	// Plaintext is the signed compact JWT returned to the caller.
-	Plaintext string
+	// JWT is the signed compact JWS serialization returned to the caller.
+	JWT string
 
 	// PrincipalID is the principal authenticated by the token.
 	PrincipalID string
