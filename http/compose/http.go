@@ -58,11 +58,16 @@ func NewHTTP(opts HTTPOptions) (*HTTP, error) {
 	}, nil
 }
 
+// buildPrincipalAuthenticators invokes each spec in order and returns the materialised
+// authenticators. A nil spec or a spec that builds a nil authenticator is treated as a caller
+// contract violation and aborts composition with an error identifying the offending index.
 func buildPrincipalAuthenticators(
 	specs []PrincipalAuthenticatorSpec,
 ) ([]authkit.PrincipalAuthenticator, error) {
 	authenticators := make([]authkit.PrincipalAuthenticator, 0, len(specs))
 	for i, spec := range specs {
+		// Caller contract violation: HTTPOptions.PrincipalAuthenticators must not contain a nil
+		// spec, otherwise the composition order would be silently corrupted.
 		if spec == nil {
 			return nil, fmt.Errorf("compose: principal authenticator spec %d is required", i)
 		}
@@ -71,6 +76,8 @@ func buildPrincipalAuthenticators(
 		if err != nil {
 			return nil, fmt.Errorf("compose: build principal authenticator %d: %w", i, err)
 		}
+		// A nil authenticator from a non-erroring spec is a builder bug, not a runtime decision;
+		// fail composition rather than letting a nil entry slip into the pipeline.
 		if authenticator == nil {
 			return nil, fmt.Errorf("compose: principal authenticator %d built nil authenticator", i)
 		}
