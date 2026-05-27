@@ -3,7 +3,7 @@ package postgres
 import (
 	"testing"
 
-	"github.com/meigma/authkit/oidc"
+	"github.com/meigma/authkit/proof/oidc"
 )
 
 func TestStoreSatisfiesOIDCContracts(_ *testing.T) {

@@ -8,7 +8,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/meigma/authkit"
-	"github.com/meigma/authkit/passkey"
+	"github.com/meigma/authkit/proof/passkey"
 )
 
 // runPasskeySuite exercises passkey user and credential storage including

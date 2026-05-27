@@ -7,7 +7,7 @@ import (
 
 	"github.com/jackc/pgx/v5"
 
-	"github.com/meigma/authkit/oidc"
+	"github.com/meigma/authkit/proof/oidc"
 )
 
 // TrustProvider stores provider as trusted for its issuer. The provider is

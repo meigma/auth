@@ -7,7 +7,7 @@ import (
 	"strings"
 
 	"github.com/meigma/authkit"
-	"github.com/meigma/authkit/oidc"
+	"github.com/meigma/authkit/proof/oidc"
 )
 
 const (

@@ -7,7 +7,7 @@ import (
 	"time"
 
 	"github.com/meigma/authkit"
-	"github.com/meigma/authkit/apikey"
+	"github.com/meigma/authkit/proof/apikey"
 )
 
 // CreateToken stores token. The token's PrincipalID must reference an

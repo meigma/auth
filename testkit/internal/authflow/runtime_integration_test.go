@@ -18,7 +18,7 @@ import (
 
 	"github.com/meigma/authkit"
 	"github.com/meigma/authkit/httpauth"
-	"github.com/meigma/authkit/oidc"
+	"github.com/meigma/authkit/proof/oidc"
 	authpostgres "github.com/meigma/authkit/store/postgres"
 	testkitpostgres "github.com/meigma/authkit/testkit/internal/store/postgres"
 )

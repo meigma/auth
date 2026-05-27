@@ -5,7 +5,7 @@ import (
 
 	"github.com/meigma/authkit"
 	"github.com/meigma/authkit/accessjwt"
-	"github.com/meigma/authkit/apikey"
+	"github.com/meigma/authkit/proof/apikey"
 )
 
 // APITokenVerifier verifies opaque API tokens.

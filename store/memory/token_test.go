@@ -10,7 +10,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/meigma/authkit"
-	"github.com/meigma/authkit/apikey"
+	"github.com/meigma/authkit/proof/apikey"
 )
 
 func TestStoreSatisfiesTokenContracts(t *testing.T) {

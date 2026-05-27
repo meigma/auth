@@ -4,7 +4,7 @@ import (
 	"github.com/go-webauthn/webauthn/protocol"
 	"github.com/go-webauthn/webauthn/webauthn"
 
-	"github.com/meigma/authkit/passkey"
+	"github.com/meigma/authkit/proof/passkey"
 )
 
 func cloneRegistration(registration Registration) Registration {

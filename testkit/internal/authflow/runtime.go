@@ -15,12 +15,12 @@ import (
 
 	"github.com/meigma/authkit"
 	"github.com/meigma/authkit/accessjwt"
-	"github.com/meigma/authkit/apikey"
+	"github.com/meigma/authkit/proof/apikey"
 	"github.com/meigma/authkit/compose"
 	"github.com/meigma/authkit/exchange"
 	"github.com/meigma/authkit/httpauth"
-	"github.com/meigma/authkit/oidc"
-	"github.com/meigma/authkit/passkey"
+	"github.com/meigma/authkit/proof/oidc"
+	"github.com/meigma/authkit/proof/passkey"
 	"github.com/meigma/authkit/provisioning"
 )
 

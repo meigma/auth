@@ -18,7 +18,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/meigma/authkit"
-	authkitoidc "github.com/meigma/authkit/oidc"
+	authkitoidc "github.com/meigma/authkit/proof/oidc"
 )
 
 const (

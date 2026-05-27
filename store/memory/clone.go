@@ -4,7 +4,7 @@ import (
 	"maps"
 
 	"github.com/meigma/authkit"
-	"github.com/meigma/authkit/oidc"
+	"github.com/meigma/authkit/proof/oidc"
 )
 
 // cloneAttributes returns an independent copy of attrs. A nil or empty map

@@ -20,8 +20,8 @@ import (
 
 	"github.com/meigma/authkit"
 	"github.com/meigma/authkit/httpauth"
-	"github.com/meigma/authkit/oidc"
-	"github.com/meigma/authkit/passkey"
+	"github.com/meigma/authkit/proof/oidc"
+	"github.com/meigma/authkit/proof/passkey"
 	"github.com/meigma/authkit/store/memory"
 )
 

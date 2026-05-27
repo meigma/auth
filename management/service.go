@@ -6,7 +6,7 @@ import (
 	"fmt"
 
 	"github.com/meigma/authkit"
-	"github.com/meigma/authkit/apikey"
+	"github.com/meigma/authkit/proof/apikey"
 )
 
 // APITokens issues and revokes opaque API tokens.

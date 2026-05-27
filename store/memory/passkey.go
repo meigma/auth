@@ -10,7 +10,7 @@ import (
 	"github.com/go-webauthn/webauthn/webauthn"
 
 	"github.com/meigma/authkit"
-	"github.com/meigma/authkit/passkey"
+	"github.com/meigma/authkit/proof/passkey"
 )
 
 // FindUserByPrincipal returns the passkey user for principalID and rpID.

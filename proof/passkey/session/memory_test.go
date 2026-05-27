@@ -10,8 +10,8 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
-	"github.com/meigma/authkit/passkey"
-	"github.com/meigma/authkit/passkey/session"
+	"github.com/meigma/authkit/proof/passkey"
+	"github.com/meigma/authkit/proof/passkey/session"
 )
 
 func TestMemoryStoreRegistrationRoundTrip(t *testing.T) {
