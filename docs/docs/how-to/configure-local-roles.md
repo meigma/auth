@@ -1,6 +1,6 @@
 ---
 title: How To Configure Local Roles
-description: Create local roles, grant actions, assign principals, and authorize with roleauth.
+description: Create local roles, grant actions, assign principals, and authorize with role.
 ---
 
 # How To Configure Local Roles
@@ -66,10 +66,10 @@ The provided stores make repeated grants and assignments idempotent.
 
 ## Build The Role Authorizer
 
-Adapt the store with `roleauth`:
+Adapt the store with `authz/role`:
 
 ```go
-authorizer, err := roleauth.NewAuthorizer(store)
+authorizer, err := role.NewAuthorizer(store)
 if err != nil {
 	return err
 }

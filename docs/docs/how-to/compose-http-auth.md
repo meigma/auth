@@ -7,14 +7,14 @@ description: Use compose.NewHTTP to wire authkit for a net/http API service.
 
 Use `compose.NewHTTP` when you want the standard `net/http` path with less
 boilerplate. The helper builds principal authenticators, an `authkit.Pipeline`, and
-`httpauth.Middleware`; your application still owns storage, provider trust,
+`auth.Middleware`; your application still owns storage, provider trust,
 local role or Casbin policy setup, and management workflows.
 
 ## Prerequisites
 
 - A principal finder, such as `store/memory.Store` or `store/postgres.Store`
-- An `accessjwt.Verifier` configured for authkit-issued access JWTs
-- An authorizer, such as `roleauth.NewAuthorizer` or `casbin.NewAuthorizer`
+- An `jwt.Verifier` configured for authkit-issued access JWTs
+- An authorizer, such as `role.NewAuthorizer` or `casbin.NewAuthorizer`
 
 API tokens are exchange credentials. Keep API-token verification in an
 application-owned exchange route and protect resource routes with access JWTs.
@@ -31,7 +31,7 @@ running the Postgres migrations.
 ## Configure Access JWT Verification
 
 ```go
-accessVerifier, err := accessjwt.NewVerifier(accessjwt.VerifierOptions{
+accessVerifier, err := jwt.NewVerifier(jwt.VerifierOptions{
 	Issuer:   "https://auth.example",
 	Audience: "notes-api",
 	KeySet:   keySet,
@@ -41,15 +41,15 @@ if err != nil {
 }
 ```
 
-Your exchange routes should issue matching tokens with `accessjwt.Issuer`.
+Your exchange routes should issue matching tokens with `jwt.Issuer`.
 
 ## Configure Authorization
 
 For action-only local role checks, grant actions to roles and adapt the store
-with `roleauth`:
+with `authz/role`:
 
 ```go
-authorizer, err := roleauth.NewAuthorizer(store)
+authorizer, err := role.NewAuthorizer(store)
 if err != nil {
 	return err
 }
@@ -97,8 +97,8 @@ mux.Handle(
 				ID:   req.PathValue("noteID"),
 			},
 			Facts: authkit.MergeFacts(
-				httpfacts.Method(req),
-				httpfacts.Header(req, "X-Tenant-Id"),
+				facts.Method(req),
+				facts.Header(req, "X-Tenant-Id"),
 			),
 		}, nil
 	})(notesHandler),

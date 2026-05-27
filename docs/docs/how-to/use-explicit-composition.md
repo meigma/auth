@@ -11,7 +11,7 @@ construction, ordering, middleware options, or non-standard runtime wiring.
 ## Build Principal Authenticators
 
 ```go
-accessAuthenticator, err := accessjwtauth.NewAuthenticator(accessVerifier, principalFinder)
+accessAuthenticator, err := middleware.NewAuthenticator(accessVerifier, principalFinder)
 if err != nil {
 	return err
 }
@@ -42,9 +42,9 @@ action, resource, and optional facts.
 ## Build HTTP Middleware
 
 ```go
-middleware, err := httpauth.NewMiddleware(
+middleware, err := auth.NewMiddleware(
 	pipeline,
-	httpauth.WithErrorRenderer(customRenderer),
+	auth.WithErrorRenderer(customRenderer),
 )
 if err != nil {
 	return err

@@ -22,7 +22,7 @@ resource middleware.
 
 Provided adapters:
 
-- `accessjwtauth.NewAuthenticator`
+- `middleware.NewAuthenticator`
 
 ### `authkit.PrincipalResolver`
 
@@ -56,7 +56,7 @@ Implement this for a policy engine other than Casbin.
 
 Provided adapters:
 
-- `roleauth.NewAuthorizer`
+- `role.NewAuthorizer`
 - `casbin.NewAuthorizer`
 
 ## Management Ports
@@ -165,19 +165,19 @@ Provided sources:
 
 ## HTTP Adapter
 
-`httpauth.WithErrorRenderer` replaces the default HTTP error rendering. Use it
+`auth.WithErrorRenderer` replaces the default HTTP error rendering. Use it
 when an API needs JSON errors, custom status bodies, or structured error
 responses.
 
-`httpauth.AuthorizationExtractor` lets a route map request state to an
+`auth.AuthorizationExtractor` lets a route map request state to an
 `authkit.AuthorizationRequest` before authorization. Use it when a route needs
 to supply decision-time facts. The extractor receives a request whose context
 already contains the resolved `authkit.Authentication`.
 
-`httpauth.ResourceExtractor` remains available for routes that only need to map
+`auth.ResourceExtractor` remains available for routes that only need to map
 request state to an `authkit.Resource`.
 
-The `httpfacts` package provides optional helpers for deriving method, host,
+The `http/facts` package provides optional helpers for deriving method, host,
 path, remote address, selected header, and path-value facts from HTTP requests.
 These helpers do not inject facts automatically.
 
@@ -190,7 +190,7 @@ attribute shape.
 
 ## Local Role Adapter
 
-`roleauth.NewAuthorizer` checks whether the resolved principal has the requested
+`role.NewAuthorizer` checks whether the resolved principal has the requested
 `authkit.AuthorizationCheck.Action` through admin-managed local role grants. It
 does not inspect resource metadata, facts, or external provider claims.
 
@@ -200,7 +200,7 @@ For setup steps, see [How to configure local roles](../how-to/configure-local-ro
 
 `compose.NewHTTP` wires common `net/http` setups. It builds principal
 authenticators in the order supplied, then constructs an `authkit.Pipeline` and
-`httpauth.Middleware`.
+`auth.Middleware`.
 
 Use direct composition instead when you need complete control over
 authenticator construction or middleware setup.

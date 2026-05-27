@@ -16,7 +16,7 @@ OIDC JWT -> oidc.Verifier -> authkit.Identity -> exchange.IdentityExchanger -> a
 ```
 
 Protected resource routes should then accept the authkit access JWT with
-`accessjwtauth` or `compose.AccessJWT`.
+`access/middleware` or `compose.AccessJWT`.
 
 ## Prerequisites
 

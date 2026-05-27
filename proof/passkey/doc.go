@@ -5,5 +5,5 @@
 // use the returned WebAuthn options and session data in their own transport
 // layer, then exchange verified identities through authkit's onboarding or
 // exchange packages. For reusable server-side session storage between begin and
-// finish calls, see github.com/meigma/authkit/passkey/session.
+// finish calls, see github.com/meigma/authkit/proof/passkey/session.
 package passkey
