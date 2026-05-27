@@ -1,0 +1,10 @@
+packages:
+  github.com/meigma/authkit:
+    interfaces:
+      PrincipalFinder:
+        config:
+          template: testify
+          structname: PrincipalFinder
+          pkgname: authkitmocks
+          dir: mocks/authkit
+          filename: principal_finder.go

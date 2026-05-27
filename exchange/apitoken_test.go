@@ -99,7 +99,7 @@ func TestAPITokenExchangerExchangesTokenForAccessJWT(t *testing.T) {
 	}, result.APIToken)
 	assert.Equal(t, principal, result.Principal)
 	assert.Equal(t, principal.ID, result.AccessToken.PrincipalID)
-	verified, err := verifier.VerifyToken(ctx, result.AccessToken.Plaintext)
+	verified, err := verifier.VerifyToken(ctx, result.AccessToken.JWT)
 	require.NoError(t, err)
 	assert.Equal(t, principal.ID, verified.PrincipalID)
 }

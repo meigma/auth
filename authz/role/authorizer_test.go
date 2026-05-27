@@ -169,7 +169,7 @@ func TestAuthorizerAllowsHTTPMiddlewareThroughAccessJWT(t *testing.T) {
 	mux := http.NewServeMux()
 	mux.Handle("GET /notes/{noteID}", handler)
 	req := httptest.NewRequest(http.MethodGet, "/notes/42", nil)
-	req.Header.Set("Authorization", "Bearer "+issued.Plaintext)
+	req.Header.Set("Authorization", "Bearer "+issued.JWT)
 
 	recorder := httptest.NewRecorder()
 	mux.ServeHTTP(recorder, req)

@@ -9,6 +9,8 @@ import (
 	"github.com/lestrrat-go/jwx/v3/jwk"
 )
 
+// signatureAlgorithms resolves names into a deduplicated allowlist of JWA signature algorithms,
+// defaulting to DefaultAlgorithm when names is empty.
 func signatureAlgorithms(names []string) (map[string]jwa.SignatureAlgorithm, error) {
 	if len(names) == 0 {
 		names = []string{DefaultAlgorithm}
@@ -30,6 +32,8 @@ func signatureAlgorithms(names []string) (map[string]jwa.SignatureAlgorithm, err
 	return algorithmMap, nil
 }
 
+// signatureAlgorithm parses name into a JWA signature algorithm and rejects empty,
+// symmetric, and unsupported algorithms.
 func signatureAlgorithm(name string) (jwa.SignatureAlgorithm, error) {
 	trimmed := strings.TrimSpace(name)
 	if trimmed == "" {
@@ -50,6 +54,8 @@ func signatureAlgorithm(name string) (jwa.SignatureAlgorithm, error) {
 	return algorithm, nil
 }
 
+// validateKeySet rejects key sets whose entries are missing, lack a kid, declare a non-signature
+// algorithm, or declare an algorithm outside the allowlist.
 func validateKeySet(set jwk.Set, allowed map[string]jwa.SignatureAlgorithm) error {
 	for index := range set.Len() {
 		key, ok := set.Key(index)
@@ -79,6 +85,7 @@ func validateKeySet(set jwk.Set, allowed map[string]jwa.SignatureAlgorithm) erro
 	return nil
 }
 
+// validateKeyID requires key to carry a non-empty kid with no surrounding whitespace.
 func validateKeyID(name string, key jwk.Key) error {
 	keyID, ok := key.KeyID()
 	if !ok || strings.TrimSpace(keyID) == "" {
@@ -91,6 +98,8 @@ func validateKeyID(name string, key jwk.Key) error {
 	return nil
 }
 
+// validateOptionalKeyAlgorithm requires key's declared algorithm, when present, to be a signature
+// algorithm matching expected. Keys without a declared algorithm are accepted.
 func validateOptionalKeyAlgorithm(name string, key jwk.Key, expected jwa.SignatureAlgorithm) error {
 	keyAlgorithm, ok := key.Algorithm()
 	if !ok {

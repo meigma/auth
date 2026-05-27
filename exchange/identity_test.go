@@ -52,7 +52,7 @@ func TestIdentityExchangerExchangesResolvedIdentityForAccessJWT(t *testing.T) {
 	accessToken := jwt.IssuedToken{
 		ID:          testTokenID,
 		PrincipalID: principal.ID,
-		Plaintext:   "access.jwt",
+		JWT:         "access.jwt",
 		ExpiresAt:   fixedTime().Add(time.Hour),
 	}
 	exchanger := newIdentityExchanger(t, exchange.IdentityOptions{

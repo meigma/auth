@@ -4,6 +4,7 @@ import (
 	"context"
 	"crypto/rand"
 	"crypto/rsa"
+	"errors"
 	"net/http"
 	"net/http/httptest"
 	"testing"
@@ -12,12 +13,13 @@ import (
 	"github.com/lestrrat-go/jwx/v3/jwa"
 	"github.com/lestrrat-go/jwx/v3/jwk"
 	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/mock"
 	"github.com/stretchr/testify/require"
 
 	"github.com/meigma/authkit"
 	"github.com/meigma/authkit/access/jwt"
 	"github.com/meigma/authkit/access/middleware"
-	"github.com/meigma/authkit/store/memory"
+	authkitmocks "github.com/meigma/authkit/mocks/authkit"
 )
 
 const (
@@ -26,25 +28,19 @@ const (
 	testKeyID       = "key-1"
 	testPrincipalID = "principal_1"
 	testTokenID     = "token-123"
+	rsaKeyBits      = 2048
 )
 
 func TestNewAuthenticatorValidatesDependencies(t *testing.T) {
-	_, verifier := newIssuerAndVerifier(t)
-	store := memory.NewStore()
+	tc := newTestContext(t)
 
 	tests := []struct {
 		name            string
 		verifier        *jwt.Verifier
 		principalFinder authkit.PrincipalFinder
 	}{
-		{
-			name:            "missing verifier",
-			principalFinder: store,
-		},
-		{
-			name:     "missing principal finder",
-			verifier: verifier,
-		},
+		{name: "missing verifier", principalFinder: tc.finder},
+		{name: "missing principal finder", verifier: tc.verifier},
 	}
 
 	for _, tt := range tests {
@@ -58,85 +54,56 @@ func TestNewAuthenticatorValidatesDependencies(t *testing.T) {
 }
 
 func TestAuthenticatorAuthenticatesAccessJWT(t *testing.T) {
-	issuer, verifier := newIssuerAndVerifier(t)
-	store := memory.NewStore()
-	principal, err := store.CreatePrincipal(context.Background(), authkit.CreatePrincipalRequest{
+	tc := newTestContext(t)
+	principal := authkit.Principal{
+		ID:          testPrincipalID,
 		Kind:        authkit.PrincipalKindService,
 		DisplayName: "notes service",
-	})
-	require.NoError(t, err)
-	authenticator, err := middleware.NewAuthenticator(verifier, store)
-	require.NoError(t, err)
-	issued, err := issuer.IssueToken(context.Background(), jwt.IssueRequest{
-		PrincipalID: principal.ID,
-	})
-	require.NoError(t, err)
-	req := requestWithBearer(issued.Plaintext)
+	}
+	tc.finder.EXPECT().FindPrincipal(mock.Anything, testPrincipalID).Return(principal, nil)
+	issued := tc.issue(t, nil)
 
-	authentication, err := authenticator.AuthenticatePrincipal(context.Background(), req)
+	authentication, err := tc.authenticator.AuthenticatePrincipal(context.Background(), requestWithBearer(issued.JWT))
 
 	require.NoError(t, err)
-	assert.Equal(t, middleware.Name, authenticator.Name())
+	assert.Equal(t, middleware.Name, tc.authenticator.Name())
 	require.NotNil(t, authentication)
 	assert.Equal(t, principal, authentication.Principal)
 }
 
 func TestAuthenticatorRejectsInvalidRequests(t *testing.T) {
-	privateKey, publicKey := newRSAKeyPair(t)
-	issuer := newIssuer(t, privateKey, fixedTime(), nil)
-	verifier := newVerifier(t, publicKey)
-	store := memory.NewStore()
-	principal, err := store.CreatePrincipal(context.Background(), authkit.CreatePrincipalRequest{
-		Kind:        authkit.PrincipalKindService,
-		DisplayName: "notes service",
+	tc := newTestContext(t)
+	valid := tc.issue(t, nil)
+	expired := tc.issue(t, func(opts *jwt.IssuerOptions) {
+		opts.Clock = staticClock(fixedTime().Add(-2 * time.Hour))
 	})
-	require.NoError(t, err)
-	valid, err := issuer.IssueToken(context.Background(), jwt.IssueRequest{
-		PrincipalID: principal.ID,
-	})
-	require.NoError(t, err)
-	expiredIssuer := newIssuer(t, privateKey, fixedTime().Add(-2*time.Hour), nil)
-	expired, err := expiredIssuer.IssueToken(context.Background(), jwt.IssueRequest{
-		PrincipalID: principal.ID,
-	})
-	require.NoError(t, err)
-	wrongIssuer := newIssuer(t, privateKey, fixedTime(), func(opts *jwt.IssuerOptions) {
+	wrongIssuer := tc.issue(t, func(opts *jwt.IssuerOptions) {
 		opts.Issuer = "https://other.example.test"
 	})
-	wrongIssuerToken, err := wrongIssuer.IssueToken(context.Background(), jwt.IssueRequest{
-		PrincipalID: principal.ID,
-	})
-	require.NoError(t, err)
-	wrongAudience := newIssuer(t, privateKey, fixedTime(), func(opts *jwt.IssuerOptions) {
+	wrongAudience := tc.issue(t, func(opts *jwt.IssuerOptions) {
 		opts.Audience = "other-api"
 	})
-	wrongAudienceToken, err := wrongAudience.IssueToken(context.Background(), jwt.IssueRequest{
-		PrincipalID: principal.ID,
-	})
-	require.NoError(t, err)
-	missingPrincipal, err := issuer.IssueToken(context.Background(), jwt.IssueRequest{
-		PrincipalID: "missing",
-	})
-	require.NoError(t, err)
-	authenticator, err := middleware.NewAuthenticator(verifier, store)
-	require.NoError(t, err)
+	missingPrincipalToken := tc.issueFor(t, "missing", nil)
+	tc.finder.EXPECT().FindPrincipal(mock.Anything, "missing").
+		Return(authkit.Principal{}, authkit.ErrPrincipalNotFound).Maybe()
 
 	tests := []struct {
 		name string
 		req  *http.Request
 	}{
 		{name: "missing bearer", req: httptest.NewRequest(http.MethodGet, "/", nil)},
-		{name: "malformed bearer", req: requestWithAuthorization("Basic " + valid.Plaintext)},
+		{name: "malformed bearer", req: requestWithAuthorization("Basic " + valid.JWT)},
 		{name: "invalid JWT", req: requestWithBearer("not-a-jwt")},
-		{name: "expired JWT", req: requestWithBearer(expired.Plaintext)},
-		{name: "wrong issuer", req: requestWithBearer(wrongIssuerToken.Plaintext)},
-		{name: "wrong audience", req: requestWithBearer(wrongAudienceToken.Plaintext)},
-		{name: "missing principal", req: requestWithBearer(missingPrincipal.Plaintext)},
+		{name: "expired JWT", req: requestWithBearer(expired.JWT)},
+		{name: "wrong issuer", req: requestWithBearer(wrongIssuer.JWT)},
+		{name: "wrong audience", req: requestWithBearer(wrongAudience.JWT)},
+		{name: "missing principal", req: requestWithBearer(missingPrincipalToken.JWT)},
+		{name: "nil request"},
 	}
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			authentication, err := authenticator.AuthenticatePrincipal(context.Background(), tt.req)
+			authentication, err := tc.authenticator.AuthenticatePrincipal(context.Background(), tt.req)
 
 			require.ErrorIs(t, err, authkit.ErrUnauthenticated)
 			assert.Nil(t, authentication)
@@ -144,37 +111,109 @@ func TestAuthenticatorRejectsInvalidRequests(t *testing.T) {
 	}
 }
 
-func newIssuerAndVerifier(t *testing.T) (*jwt.Issuer, *jwt.Verifier) {
-	t.Helper()
+func TestAuthenticatorReturnsContextError(t *testing.T) {
+	tc := newTestContext(t)
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
 
-	privateKey, publicKey := newRSAKeyPair(t)
-	return newIssuer(t, privateKey, fixedTime(), nil), newVerifier(t, publicKey)
+	authentication, err := tc.authenticator.AuthenticatePrincipal(ctx, requestWithBearer("ignored"))
+
+	require.ErrorIs(t, err, context.Canceled)
+	assert.Nil(t, authentication)
 }
 
-func newIssuer(
-	t *testing.T,
-	privateKey jwk.Key,
-	now time.Time,
-	mutate func(*jwt.IssuerOptions),
-) *jwt.Issuer {
+func TestAuthenticatorWrapsInternalFinderError(t *testing.T) {
+	tc := newTestContext(t)
+	finderErr := errors.New("database connection refused")
+	tc.finder.EXPECT().FindPrincipal(mock.Anything, testPrincipalID).
+		Return(authkit.Principal{}, finderErr)
+	issued := tc.issue(t, nil)
+
+	authentication, err := tc.authenticator.AuthenticatePrincipal(context.Background(), requestWithBearer(issued.JWT))
+
+	require.Error(t, err)
+	require.ErrorIs(t, err, authkit.ErrInternal)
+	require.ErrorIs(t, err, finderErr)
+	assert.Nil(t, authentication)
+}
+
+func TestAuthenticatorRejectsPrincipalWithoutID(t *testing.T) {
+	tc := newTestContext(t)
+	tc.finder.EXPECT().FindPrincipal(mock.Anything, testPrincipalID).
+		Return(authkit.Principal{DisplayName: "no id"}, nil)
+	issued := tc.issue(t, nil)
+
+	authentication, err := tc.authenticator.AuthenticatePrincipal(context.Background(), requestWithBearer(issued.JWT))
+
+	require.ErrorIs(t, err, authkit.ErrInternal)
+	assert.Nil(t, authentication)
+}
+
+// testContext collapses the canonical issuer, verifier, mocked principal finder, and
+// authenticator into one fixture so each test only configures what's behaviourally relevant.
+// The signing key is shared so per-test "wrong issuer" / "wrong audience" / "expired" tokens
+// produce valid signatures that still mismatch the canonical verifier's expectations.
+type testContext struct {
+	signingKey    jwk.Key
+	verifier      *jwt.Verifier
+	finder        *authkitmocks.PrincipalFinder
+	authenticator *middleware.Authenticator
+}
+
+func newTestContext(t *testing.T) *testContext {
 	t.Helper()
 
-	issuerOpts := jwt.IssuerOptions{
+	signingKey, publicKey := newRSAKeyPair(t)
+	verifier := newVerifier(t, publicKey)
+	finder := authkitmocks.NewPrincipalFinder(t)
+	authenticator, err := middleware.NewAuthenticator(verifier, finder)
+	require.NoError(t, err)
+
+	return &testContext{
+		signingKey:    signingKey,
+		verifier:      verifier,
+		finder:        finder,
+		authenticator: authenticator,
+	}
+}
+
+func (tc *testContext) issue(t *testing.T, mutate func(*jwt.IssuerOptions)) jwt.IssuedToken {
+	t.Helper()
+
+	return tc.issueFor(t, testPrincipalID, mutate)
+}
+
+func (tc *testContext) issueFor(
+	t *testing.T,
+	principalID string,
+	mutate func(*jwt.IssuerOptions),
+) jwt.IssuedToken {
+	t.Helper()
+
+	issuer := newIssuer(t, tc.signingKey, mutate)
+	issued, err := issuer.IssueToken(context.Background(), jwt.IssueRequest{PrincipalID: principalID})
+	require.NoError(t, err)
+
+	return issued
+}
+
+func newIssuer(t *testing.T, signingKey jwk.Key, mutate func(*jwt.IssuerOptions)) *jwt.Issuer {
+	t.Helper()
+
+	opts := jwt.IssuerOptions{
 		Issuer:     testIssuer,
 		Audience:   testAudience,
 		TTL:        time.Hour,
-		SigningKey: privateKey,
-		Clock: func() time.Time {
-			return now
-		},
+		SigningKey: signingKey,
+		Clock:      fixedTime,
 		TokenID: func() (string, error) {
 			return testTokenID, nil
 		},
 	}
 	if mutate != nil {
-		mutate(&issuerOpts)
+		mutate(&opts)
 	}
-	issuer, err := jwt.NewIssuer(issuerOpts)
+	issuer, err := jwt.NewIssuer(opts)
 	require.NoError(t, err)
 
 	return issuer
@@ -199,7 +238,7 @@ func newVerifier(t *testing.T, publicKey jwk.Key) *jwt.Verifier {
 func newRSAKeyPair(t *testing.T) (jwk.Key, jwk.Key) {
 	t.Helper()
 
-	rawKey, err := rsa.GenerateKey(rand.Reader, 2048)
+	rawKey, err := rsa.GenerateKey(rand.Reader, rsaKeyBits)
 	require.NoError(t, err)
 	privateKey, err := jwk.Import(rawKey)
 	require.NoError(t, err)
@@ -220,6 +259,10 @@ func requestWithAuthorization(header string) *http.Request {
 	req.Header.Set("Authorization", header)
 
 	return req
+}
+
+func staticClock(now time.Time) func() time.Time {
+	return func() time.Time { return now }
 }
 
 func fixedTime() time.Time {

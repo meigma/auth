@@ -246,7 +246,7 @@ func TestServerPasskeyLoginFinishSetsAccessCookie(t *testing.T) {
 		finishPasskeyLoginResult: exchange.IdentityResult{
 			Principal: authkit.Principal{ID: "principal-1"},
 			AccessToken: jwt.IssuedToken{
-				Plaintext:   "access-token",
+				JWT:         "access-token",
 				PrincipalID: "principal-1",
 				ExpiresAt:   fixedTime().Add(time.Hour),
 			},
@@ -359,7 +359,7 @@ func TestServerRejectsPasskeyLoginFinishCeremonyFailures(t *testing.T) {
 			auth := &fakeAuthRuntime{
 				finishPasskeyLoginResult: exchange.IdentityResult{
 					AccessToken: jwt.IssuedToken{
-						Plaintext:   "access-token",
+						JWT:         "access-token",
 						PrincipalID: "principal-1",
 						ExpiresAt:   fixedTime().Add(time.Hour),
 					},

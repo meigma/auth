@@ -5,7 +5,6 @@ import (
 	"crypto/rand"
 	"errors"
 	"fmt"
-	"strings"
 	"time"
 
 	"github.com/lestrrat-go/jwx/v3/jwa"
@@ -117,24 +116,14 @@ func (i *Issuer) IssueToken(ctx context.Context, req IssueRequest) (IssuedToken,
 
 	return IssuedToken{
 		ID:          tokenID,
-		Plaintext:   string(signed),
+		JWT:         string(signed),
 		PrincipalID: req.PrincipalID,
 		IssuedAt:    issuedAt,
 		ExpiresAt:   expiresAt,
 	}, nil
 }
 
-func validateRequiredString(name string, value string) error {
-	if strings.TrimSpace(value) == "" {
-		return fmt.Errorf("jwt: %s is required", name)
-	}
-	if strings.TrimSpace(value) != value {
-		return fmt.Errorf("jwt: %s must not contain surrounding whitespace", name)
-	}
-
-	return nil
-}
-
+// defaultString returns value when non-empty and fallback otherwise.
 func defaultString(value string, fallback string) string {
 	if value == "" {
 		return fallback
@@ -143,6 +132,7 @@ func defaultString(value string, fallback string) string {
 	return value
 }
 
+// randomTokenID returns a cryptographically random token ID for use as the jti claim.
 func randomTokenID() (string, error) {
 	return rand.Text(), nil
 }

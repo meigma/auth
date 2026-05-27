@@ -18,6 +18,9 @@ const (
 	bearerScheme = "Bearer"
 )
 
+// Compile-time assertion that *Authenticator satisfies the authkit.PrincipalAuthenticator port.
+var _ authkit.PrincipalAuthenticator = (*Authenticator)(nil)
+
 // Authenticator verifies authkit access JWT bearer tokens from HTTP requests.
 type Authenticator struct {
 	verifier        *jwt.Verifier
@@ -70,12 +73,16 @@ func (a *Authenticator) AuthenticatePrincipal(
 	}
 
 	principal, err := a.principalFinder.FindPrincipal(ctx, verified.PrincipalID)
+	// Missing principal collapses to the generic unauthenticated response so the API does not
+	// leak whether a specific PrincipalID exists.
 	if errors.Is(err, authkit.ErrPrincipalNotFound) {
 		return nil, unauthenticated("principal not found")
 	}
 	if err != nil {
 		return nil, fmt.Errorf("%w: find principal: %w", authkit.ErrInternal, err)
 	}
+	// Defend against a misbehaving PrincipalFinder that returns (zero-value, nil); a principal
+	// with no ID would bypass downstream authorization that keys off Principal.ID.
 	if principal.ID == "" {
 		return nil, fmt.Errorf("%w: principal finder returned principal without ID", authkit.ErrInternal)
 	}
@@ -85,6 +92,8 @@ func (a *Authenticator) AuthenticatePrincipal(
 	}, nil
 }
 
+// bearerToken extracts the credential portion of an HTTP Authorization: Bearer <token> header.
+// The scheme comparison is case-insensitive per RFC 7235 §2.1.
 func bearerToken(req *http.Request) (string, error) {
 	header := req.Header.Get("Authorization")
 	parts := strings.Fields(header)
@@ -95,6 +104,8 @@ func bearerToken(req *http.Request) (string, error) {
 	return parts[1], nil
 }
 
+// unauthenticated wraps reason with authkit.ErrUnauthenticated so callers can recognise the
+// failure via [errors.Is].
 func unauthenticated(reason string) error {
 	return fmt.Errorf("%w: %s", authkit.ErrUnauthenticated, reason)
 }

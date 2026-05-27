@@ -35,6 +35,15 @@ fileGroups:
     - '.release-please-manifest.json'
 
 tasks:
+  generate:
+    command: 'go tool mockery'
+    toolchains: ['go']
+    inputs:
+      - '@group(go)'
+      - '.mockery.yaml'
+    options:
+      cache: false
+
   build:
     command: 'go build ./...'
     toolchains: ['go']
