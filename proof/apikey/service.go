@@ -171,7 +171,7 @@ func hashSecret(secret string) [sha256.Size]byte {
 }
 
 // unauthenticated wraps reason as an authkit.ErrUnauthenticated so callers can detect
-// auth failures with errors.Is without inspecting message strings.
+// auth failures with [errors.Is] without inspecting message strings.
 func unauthenticated(reason string) error {
 	return fmt.Errorf("%w: %s", authkit.ErrUnauthenticated, reason)
 }
