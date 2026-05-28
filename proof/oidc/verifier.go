@@ -77,28 +77,46 @@ func NewVerifier(source ProviderSource, opts ...Option) (*Verifier, error) {
 }
 
 // VerifyToken verifies rawToken and returns its OIDC identity.
+//
+// The function is the trust gate for externally-issued tokens. Each branch
+// below carries a comment naming the attack class it defends against so the
+// gate cannot be relaxed accidentally.
 func (v *Verifier) VerifyToken(ctx context.Context, rawToken string) (authkit.Identity, error) {
 	if err := ctx.Err(); err != nil {
 		return authkit.Identity{}, err
 	}
+	// Reject empty tokens up front so the unverified-issuer parse never sees
+	// input that could amplify a nil-handling bug downstream.
 	if rawToken == "" {
 		return authkit.Identity{}, unauthenticated("token is required")
 	}
+	// Extract iss without verifying the signature so we can look up the trusted
+	// provider config. The same iss value is rechecked against provider.Issuer
+	// below and is also enforced inside jwt.Parse via jwt.WithIssuer, so an
+	// attacker cannot use a forged iss to slip past the gate.
 	issuer, err := unverifiedIssuer(rawToken)
 	if err != nil {
 		return authkit.Identity{}, err
 	}
 
 	provider, err := v.source.FindProvider(ctx, issuer)
+	// An unknown issuer is the untrusted-issuer defense: only tokens whose iss
+	// matches a configured trust record are considered.
 	if errors.Is(err, ErrProviderNotFound) {
 		return authkit.Identity{}, unauthenticated("issuer is not trusted")
 	}
 	if err != nil {
 		return authkit.Identity{}, fmt.Errorf("oidc: find provider: %w", err)
 	}
+	// Defend against a misbehaving ProviderSource that returns a record for a
+	// different issuer than the one requested (config swap or storage bug):
+	// refuse rather than verify against unrelated trust data.
 	if provider.Issuer != issuer {
 		return authkit.Identity{}, unauthenticated("provider issuer mismatch")
 	}
+	// Re-validate the resolved provider so a corrupt trust-store row cannot
+	// disable HTTPS-only, audience, or algorithm checks just because it was
+	// written without going through the canonical Validate path.
 	if validationErr := provider.Validate(); validationErr != nil {
 		return authkit.Identity{}, fmt.Errorf("oidc: invalid provider: %w", validationErr)
 	}
@@ -108,6 +126,11 @@ func (v *Verifier) VerifyToken(ctx context.Context, rawToken string) (authkit.Id
 		return authkit.Identity{}, err
 	}
 
+	// jwt.Parse enforces signature verification (forgery), required exp claim
+	// plus AcceptableSkew (expiration bypass / time-confusion), required sub
+	// claim, and issuer match against the resolved provider. The verifying
+	// parse runs against the constrained key set so an attacker cannot smuggle
+	// in a JWKS key bound to a different algorithm or use.
 	token, err := jwt.Parse(
 		[]byte(rawToken),
 		jwt.WithKeySet(set),
@@ -121,10 +144,15 @@ func (v *Verifier) VerifyToken(ctx context.Context, rawToken string) (authkit.Id
 		return authkit.Identity{}, unauthenticated("JWT verification failed")
 	}
 
+	// jwt.Parse already requires the subject claim, but an explicit non-empty
+	// check defends against a present-but-blank sub that would otherwise
+	// produce an identity addressing no external account.
 	subject, ok := token.Subject()
 	if !ok || subject == "" {
 		return authkit.Identity{}, unauthenticated("subject claim is required")
 	}
+	// Audience-confusion defense: refuse tokens whose aud claim does not match
+	// any audience this resource server has been told to accept.
 	if !audienceAllowed(token, provider.Audiences) {
 		return authkit.Identity{}, unauthenticated("audience is not accepted")
 	}
