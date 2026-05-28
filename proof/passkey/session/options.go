@@ -5,10 +5,13 @@ import "time"
 // MemoryOption configures a MemoryStore.
 type MemoryOption func(*memoryOptions)
 
+// memoryOptions is the resolved configuration consumed by a MemoryStore.
 type memoryOptions struct {
 	clock func() time.Time
 }
 
+// defaultMemoryOptions returns the baseline options applied before any
+// caller-supplied MemoryOption.
 func defaultMemoryOptions() memoryOptions {
 	return memoryOptions{
 		clock: time.Now,
