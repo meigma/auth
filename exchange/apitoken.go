@@ -10,11 +10,11 @@ import (
 )
 
 // APITokenVerifier verifies opaque API tokens and returns their authenticated metadata.
-// Implementations must return authkit.ErrUnauthenticated (directly or wrapped) when plaintext is
+// Implementations must return authkit.ErrUnauthenticated (directly or wrapped) when the token is
 // not a currently valid token; other errors are treated as internal failures.
 type APITokenVerifier interface {
-	// VerifyAPIToken verifies plaintext and returns its authenticated token metadata.
-	VerifyAPIToken(ctx context.Context, plaintext string) (apikey.VerifiedToken, error)
+	// VerifyAPIToken verifies token and returns its authenticated token metadata.
+	VerifyAPIToken(ctx context.Context, token string) (apikey.VerifiedToken, error)
 }
 
 // APITokenOptions configures an APITokenExchanger.
@@ -31,8 +31,8 @@ type APITokenOptions struct {
 
 // APITokenRequest describes an API-token exchange request.
 type APITokenRequest struct {
-	// Plaintext is the opaque API token presented for exchange.
-	Plaintext string
+	// Token is the opaque API token presented for exchange.
+	Token string
 }
 
 // APITokenResult describes a completed API-token exchange.
@@ -73,13 +73,13 @@ func NewAPITokenExchanger(opts APITokenOptions) (*APITokenExchanger, error) {
 	}, nil
 }
 
-// Exchange verifies req.Plaintext and issues an access JWT for the token principal.
+// Exchange verifies req.Token and issues an access JWT for the token principal.
 func (e *APITokenExchanger) Exchange(ctx context.Context, req APITokenRequest) (APITokenResult, error) {
 	if err := ctx.Err(); err != nil {
 		return APITokenResult{}, err
 	}
 
-	apiToken, err := e.apiTokens.VerifyAPIToken(ctx, req.Plaintext)
+	apiToken, err := e.apiTokens.VerifyAPIToken(ctx, req.Token)
 	if err != nil {
 		return APITokenResult{}, exchangeError("verify API token", err)
 	}

@@ -83,7 +83,7 @@ func TestAPITokenExchangerExchangesTokenForAccessJWT(t *testing.T) {
 	})
 
 	result, err := exchanger.Exchange(ctx, exchange.APITokenRequest{
-		Plaintext: apiToken.Plaintext,
+		Token: apiToken.Token,
 	})
 
 	require.NoError(t, err)
@@ -118,7 +118,7 @@ func TestAPITokenExchangerRejectsMissingPrincipal(t *testing.T) {
 	})
 
 	result, err := exchanger.Exchange(context.Background(), exchange.APITokenRequest{
-		Plaintext: "ak_token_secret",
+		Token: "ak_token_secret",
 	})
 
 	require.ErrorIs(t, err, authkit.ErrUnauthenticated)
@@ -137,7 +137,7 @@ func TestAPITokenExchangerRejectsInvalidAPIToken(t *testing.T) {
 	})
 
 	result, err := exchanger.Exchange(context.Background(), exchange.APITokenRequest{
-		Plaintext: "invalid",
+		Token: "invalid",
 	})
 
 	require.ErrorIs(t, err, authkit.ErrUnauthenticated)
@@ -202,7 +202,7 @@ func TestAPITokenExchangerWrapsInternalFailures(t *testing.T) {
 			exchanger := newAPITokenExchanger(t, tt.setupOpts(t))
 
 			result, err := exchanger.Exchange(context.Background(), exchange.APITokenRequest{
-				Plaintext: "ak_token_secret",
+				Token: "ak_token_secret",
 			})
 
 			require.ErrorIs(t, err, authkit.ErrInternal)
@@ -222,7 +222,7 @@ func TestAPITokenExchangerPassesThroughContextErrors(t *testing.T) {
 	cancel()
 
 	result, err := exchanger.Exchange(ctx, exchange.APITokenRequest{
-		Plaintext: "ak_token_secret",
+		Token: "ak_token_secret",
 	})
 
 	require.ErrorIs(t, err, context.Canceled)

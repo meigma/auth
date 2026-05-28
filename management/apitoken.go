@@ -38,8 +38,8 @@ type IssuedAPIToken struct {
 	// PrincipalID identifies the principal the token authenticates as.
 	PrincipalID string
 
-	// Plaintext is the full token secret shown once to the caller.
-	Plaintext string
+	// Token is the full opaque token shown once to the caller (format: ak_<id>_<secret>).
+	Token string
 
 	// ExpiresAt is the time after which the token must no longer authenticate.
 	ExpiresAt time.Time
@@ -74,7 +74,7 @@ func (s *Service) IssueAPIToken(ctx context.Context, req IssueAPITokenRequest) (
 	return IssuedAPIToken{
 		ID:          issued.ID,
 		PrincipalID: principal.ID,
-		Plaintext:   issued.Plaintext,
+		Token:       issued.Token,
 		ExpiresAt:   issued.ExpiresAt,
 	}, nil
 }

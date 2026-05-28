@@ -5,10 +5,12 @@ import "time"
 // Option configures a Service.
 type Option func(*options)
 
+// options is the resolved configuration consumed by a Service.
 type options struct {
 	clock func() time.Time
 }
 
+// defaultOptions returns the baseline options applied before any caller-supplied Option.
 func defaultOptions() options {
 	return options{
 		clock: time.Now,

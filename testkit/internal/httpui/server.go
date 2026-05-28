@@ -33,7 +33,7 @@ type Server struct {
 }
 
 type authRuntime interface {
-	ExchangeAPIToken(ctx context.Context, plaintext string) (exchange.APITokenResult, error)
+	ExchangeAPIToken(ctx context.Context, token string) (exchange.APITokenResult, error)
 	ExchangeOIDCToken(ctx context.Context, plaintext string) (exchange.IdentityResult, error)
 	BeginPasskeyRegistration(ctx context.Context, principal authkit.Principal) (passkey.BeginRegistrationResult, error)
 	FinishPasskeyRegistration(

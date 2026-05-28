@@ -36,8 +36,8 @@ func TestServiceIssueToken(t *testing.T) {
 	require.NoError(t, err)
 	assert.NotEmpty(t, issued.ID)
 	assert.Equal(t, expiresAt, issued.ExpiresAt)
-	require.True(t, strings.HasPrefix(issued.Plaintext, "ak_"+issued.ID+"_"))
-	require.Len(t, strings.Split(issued.Plaintext, "_"), tokenParts)
+	require.True(t, strings.HasPrefix(issued.Token, "ak_"+issued.ID+"_"))
+	require.Len(t, strings.Split(issued.Token, "_"), tokenParts)
 
 	stored, err := store.FindToken(context.Background(), issued.ID)
 	require.NoError(t, err)
@@ -87,7 +87,7 @@ func TestServiceVerifyAPIToken(t *testing.T) {
 	service, store := newService(t, now)
 	issued := issueToken(t, service, now.Add(time.Hour))
 
-	verified, err := service.VerifyAPIToken(context.Background(), issued.Plaintext)
+	verified, err := service.VerifyAPIToken(context.Background(), issued.Token)
 
 	require.NoError(t, err)
 	assert.Equal(t, apikey.VerifiedToken{
@@ -110,18 +110,18 @@ func TestServiceVerifyAPITokenRejectsInvalidTokens(t *testing.T) {
 	require.NoError(t, service.RevokeToken(context.Background(), revoked.ID))
 
 	tests := []struct {
-		name      string
-		plaintext string
+		name  string
+		token string
 	}{
-		{name: "malformed", plaintext: "not-a-token"},
-		{name: "unknown ID", plaintext: "ak_missing_secret"},
-		{name: "wrong secret", plaintext: replaceTokenSecret(t, issued.Plaintext, "wrong")},
-		{name: "revoked", plaintext: revoked.Plaintext},
+		{name: "malformed", token: "not-a-token"},
+		{name: "unknown ID", token: "ak_missing_secret"},
+		{name: "wrong secret", token: replaceTokenSecret(t, issued.Token, "wrong")},
+		{name: "revoked", token: revoked.Token},
 	}
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			verified, err := service.VerifyAPIToken(context.Background(), tt.plaintext)
+			verified, err := service.VerifyAPIToken(context.Background(), tt.token)
 
 			require.ErrorIs(t, err, authkit.ErrUnauthenticated)
 			assert.Empty(t, verified)
@@ -138,7 +138,7 @@ func TestServiceVerifyAPITokenRejectsExpiredToken(t *testing.T) {
 	issued := issueToken(t, service, now.Add(time.Hour))
 	current = now.Add(time.Hour)
 
-	verified, err := service.VerifyAPIToken(context.Background(), issued.Plaintext)
+	verified, err := service.VerifyAPIToken(context.Background(), issued.Token)
 
 	require.ErrorIs(t, err, authkit.ErrUnauthenticated)
 	assert.Empty(t, verified)
@@ -156,7 +156,7 @@ func TestServiceVerifyAPITokenIgnoresLastUsedUpdateErrors(t *testing.T) {
 	}))
 	require.NoError(t, err)
 
-	verified, err := service.VerifyAPIToken(context.Background(), issued.Plaintext)
+	verified, err := service.VerifyAPIToken(context.Background(), issued.Token)
 
 	require.NoError(t, err)
 	assert.Equal(t, issued.ID, verified.ID)
@@ -176,7 +176,7 @@ func TestServiceRevokeToken(t *testing.T) {
 	require.NotNil(t, stored.RevokedAt)
 	assert.Equal(t, now, *stored.RevokedAt)
 
-	verified, err := service.VerifyAPIToken(context.Background(), issued.Plaintext)
+	verified, err := service.VerifyAPIToken(context.Background(), issued.Token)
 	require.ErrorIs(t, err, authkit.ErrUnauthenticated)
 	assert.Empty(t, verified)
 }
@@ -233,10 +233,10 @@ func issueTokenForPrincipal(
 	return issued
 }
 
-func replaceTokenSecret(t *testing.T, plaintext string, secret string) string {
+func replaceTokenSecret(t *testing.T, token string, secret string) string {
 	t.Helper()
 
-	parts := strings.Split(plaintext, "_")
+	parts := strings.Split(token, "_")
 	require.Len(t, parts, tokenParts)
 
 	return strings.Join([]string{parts[0], parts[1], secret}, "_")
