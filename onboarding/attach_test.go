@@ -5,15 +5,15 @@ import (
 	"testing"
 
 	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/mock"
 	"github.com/stretchr/testify/require"
 
 	"github.com/meigma/authkit"
+	authkitmocks "github.com/meigma/authkit/mocks/authkit"
 	"github.com/meigma/authkit/onboarding"
 )
 
 func TestAttachIdentityValidatesRequest(t *testing.T) {
-	attacher := onboarding.NewAttacher(newFakePrincipalFinder(), newFakeIdentityLinker())
-
 	tests := []struct {
 		name string
 		req  onboarding.AttachIdentityRequest
@@ -50,6 +50,11 @@ func TestAttachIdentityValidatesRequest(t *testing.T) {
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
+			// Mocks pass through unused — a stray port call would panic the test.
+			finder := authkitmocks.NewPrincipalFinder(t)
+			linker := authkitmocks.NewIdentityLinker(t)
+			attacher := onboarding.NewAttacher(finder, linker)
+
 			result, err := attacher.AttachIdentity(context.Background(), tt.req)
 
 			require.EqualError(t, err, tt.want)
@@ -59,43 +64,46 @@ func TestAttachIdentityValidatesRequest(t *testing.T) {
 }
 
 func TestAttachIdentityFindsPrincipalThenLinksIdentity(t *testing.T) {
-	finder := newFakePrincipalFinder()
-	linker := newFakeIdentityLinker()
+	finder := authkitmocks.NewPrincipalFinder(t)
+	finder.EXPECT().FindPrincipal(mock.Anything, testPrincipalID).Return(testPrincipal(), nil)
+	linker := authkitmocks.NewIdentityLinker(t)
+	linker.EXPECT().LinkIdentity(mock.Anything, authkit.LinkIdentityRequest{
+		Provider:    testProvider,
+		Subject:     testSubject,
+		PrincipalID: testPrincipalID,
+	}).Return(testLink(), nil)
 	attacher := onboarding.NewAttacher(finder, linker)
-	req := attachRequest()
 
-	result, err := attacher.AttachIdentity(context.Background(), req)
+	result, err := attacher.AttachIdentity(context.Background(), attachRequest())
 
 	require.NoError(t, err)
-	assert.Equal(t, finder.principal, result.Principal)
-	assert.Equal(t, linker.link, result.Link)
-	assert.Equal(t, []string{testPrincipalID}, finder.findIDs)
-	assert.Equal(t, []authkit.LinkIdentityRequest{
-		{
-			Provider:    testProvider,
-			Subject:     testSubject,
-			PrincipalID: testPrincipalID,
-		},
-	}, linker.requests)
+	assert.Equal(t, testPrincipal(), result.Principal)
+	assert.Equal(t, testLink(), result.Link)
 }
 
 func TestAttachIdentityPropagatesPrincipalNotFound(t *testing.T) {
-	finder := newFakePrincipalFinder()
-	finder.err = authkit.ErrPrincipalNotFound
-	linker := newFakeIdentityLinker()
+	finder := authkitmocks.NewPrincipalFinder(t)
+	finder.EXPECT().
+		FindPrincipal(mock.Anything, testPrincipalID).
+		Return(authkit.Principal{}, authkit.ErrPrincipalNotFound)
+	// Linker stays unconfigured: a stray LinkIdentity call panics the test.
+	linker := authkitmocks.NewIdentityLinker(t)
 	attacher := onboarding.NewAttacher(finder, linker)
 
 	result, err := attacher.AttachIdentity(context.Background(), attachRequest())
 
 	require.ErrorIs(t, err, authkit.ErrPrincipalNotFound)
 	assert.Empty(t, result)
-	assert.Empty(t, linker.requests)
 }
 
 func TestAttachIdentityPropagatesLinkConflict(t *testing.T) {
-	linker := newFakeIdentityLinker()
-	linker.err = errLinkConflict
-	attacher := onboarding.NewAttacher(newFakePrincipalFinder(), linker)
+	finder := authkitmocks.NewPrincipalFinder(t)
+	finder.EXPECT().FindPrincipal(mock.Anything, testPrincipalID).Return(testPrincipal(), nil)
+	linker := authkitmocks.NewIdentityLinker(t)
+	linker.EXPECT().
+		LinkIdentity(mock.Anything, mock.Anything).
+		Return(authkit.ExternalIdentity{}, errLinkConflict)
+	attacher := onboarding.NewAttacher(finder, linker)
 
 	result, err := attacher.AttachIdentity(context.Background(), attachRequest())
 
@@ -107,7 +115,12 @@ func TestAttacherPropagatesContextCancellation(t *testing.T) {
 	ctx, cancel := context.WithCancel(context.Background())
 	cancel()
 
-	attacher := onboarding.NewAttacher(newFakePrincipalFinder(), newFakeIdentityLinker())
+	finder := authkitmocks.NewPrincipalFinder(t)
+	finder.EXPECT().
+		FindPrincipal(mock.Anything, testPrincipalID).
+		Return(authkit.Principal{}, context.Canceled)
+	linker := authkitmocks.NewIdentityLinker(t)
+	attacher := onboarding.NewAttacher(finder, linker)
 
 	_, err := attacher.AttachIdentity(ctx, attachRequest())
 

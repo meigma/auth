@@ -1,7 +1,6 @@
 package onboarding_test
 
 import (
-	"context"
 	"errors"
 
 	"github.com/meigma/authkit"
@@ -58,92 +57,4 @@ func provisionRequest() authkit.ProvisionIdentityRequest {
 		},
 		InitialRoleIDs: []string{testRoleID},
 	}
-}
-
-type fakePrincipalFinder struct {
-	findIDs   []string
-	principal authkit.Principal
-	err       error
-}
-
-func newFakePrincipalFinder() *fakePrincipalFinder {
-	return &fakePrincipalFinder{
-		principal: testPrincipal(),
-	}
-}
-
-func (f *fakePrincipalFinder) FindPrincipal(
-	ctx context.Context,
-	id string,
-) (authkit.Principal, error) {
-	if err := ctx.Err(); err != nil {
-		return authkit.Principal{}, err
-	}
-
-	f.findIDs = append(f.findIDs, id)
-	if f.err != nil {
-		return authkit.Principal{}, f.err
-	}
-
-	return f.principal, nil
-}
-
-type fakeIdentityLinker struct {
-	requests []authkit.LinkIdentityRequest
-	link     authkit.ExternalIdentity
-	err      error
-}
-
-func newFakeIdentityLinker() *fakeIdentityLinker {
-	return &fakeIdentityLinker{
-		link: testLink(),
-	}
-}
-
-func (f *fakeIdentityLinker) LinkIdentity(
-	ctx context.Context,
-	req authkit.LinkIdentityRequest,
-) (authkit.ExternalIdentity, error) {
-	if err := ctx.Err(); err != nil {
-		return authkit.ExternalIdentity{}, err
-	}
-
-	f.requests = append(f.requests, req)
-	if f.err != nil {
-		return authkit.ExternalIdentity{}, f.err
-	}
-
-	return f.link, nil
-}
-
-type fakeIdentityProvisioner struct {
-	requests []authkit.ProvisionIdentityRequest
-	result   authkit.ProvisionIdentityResult
-	err      error
-}
-
-func newFakeIdentityProvisioner() *fakeIdentityProvisioner {
-	return &fakeIdentityProvisioner{
-		result: authkit.ProvisionIdentityResult{
-			Principal: testPrincipal(),
-			Link:      testLink(),
-			Created:   true,
-		},
-	}
-}
-
-func (f *fakeIdentityProvisioner) ProvisionIdentity(
-	ctx context.Context,
-	req authkit.ProvisionIdentityRequest,
-) (authkit.ProvisionIdentityResult, error) {
-	if err := ctx.Err(); err != nil {
-		return authkit.ProvisionIdentityResult{}, err
-	}
-
-	f.requests = append(f.requests, req)
-	if f.err != nil {
-		return authkit.ProvisionIdentityResult{}, f.err
-	}
-
-	return f.result, nil
 }

@@ -127,3 +127,10 @@ packages:
           pkgname: authkitmocks
           dir: mocks/authkit
           filename: identity_linker.go
+      IdentityProvisioner:
+        config:
+          template: testify
+          structname: IdentityProvisioner
+          pkgname: authkitmocks
+          dir: mocks/authkit
+          filename: identity_provisioner.go

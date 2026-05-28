@@ -5,15 +5,15 @@ import (
 	"testing"
 
 	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/mock"
 	"github.com/stretchr/testify/require"
 
 	"github.com/meigma/authkit"
+	authkitmocks "github.com/meigma/authkit/mocks/authkit"
 	"github.com/meigma/authkit/onboarding"
 )
 
 func TestProvisionIdentityValidatesRequest(t *testing.T) {
-	provisioner := onboarding.NewProvisioner(newFakeIdentityProvisioner())
-
 	tests := []struct {
 		name string
 		req  authkit.ProvisionIdentityRequest
@@ -41,6 +41,10 @@ func TestProvisionIdentityValidatesRequest(t *testing.T) {
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
+			// Mock stays unused — a stray port call would panic the test.
+			fake := authkitmocks.NewIdentityProvisioner(t)
+			provisioner := onboarding.NewProvisioner(fake)
+
 			result, err := provisioner.ProvisionIdentity(context.Background(), tt.req)
 
 			require.EqualError(t, err, tt.want)
@@ -50,24 +54,31 @@ func TestProvisionIdentityValidatesRequest(t *testing.T) {
 }
 
 func TestProvisionIdentityDelegatesToIdentityProvisioner(t *testing.T) {
-	fake := newFakeIdentityProvisioner()
-	provisioner := onboarding.NewProvisioner(fake)
+	want := authkit.ProvisionIdentityResult{
+		Principal: testPrincipal(),
+		Link:      testLink(),
+		Created:   true,
+	}
 	req := provisionRequest()
+	fake := authkitmocks.NewIdentityProvisioner(t)
+	fake.EXPECT().ProvisionIdentity(mock.Anything, req).Return(want, nil)
+	provisioner := onboarding.NewProvisioner(fake)
 
 	result, err := provisioner.ProvisionIdentity(context.Background(), req)
 
 	require.NoError(t, err)
-	assert.Equal(t, fake.result.Principal, result.Principal)
-	assert.Equal(t, fake.result.Link, result.Link)
-	assert.True(t, result.Created)
-	assert.Equal(t, []authkit.ProvisionIdentityRequest{req}, fake.requests)
+	assert.Equal(t, want, result)
 }
 
 func TestProvisionerPropagatesContextCancellation(t *testing.T) {
 	ctx, cancel := context.WithCancel(context.Background())
 	cancel()
 
-	provisioner := onboarding.NewProvisioner(newFakeIdentityProvisioner())
+	fake := authkitmocks.NewIdentityProvisioner(t)
+	fake.EXPECT().
+		ProvisionIdentity(mock.Anything, mock.Anything).
+		Return(authkit.ProvisionIdentityResult{}, context.Canceled)
+	provisioner := onboarding.NewProvisioner(fake)
 
 	_, err := provisioner.ProvisionIdentity(ctx, provisionRequest())
 
