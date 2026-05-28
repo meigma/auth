@@ -20,6 +20,8 @@ const (
 	defaultLoginTimeout        = 5 * time.Minute
 )
 
+// relyingParty is the narrow seam onto go-webauthn so the package can swap in
+// a test double without depending on the concrete *webauthn.WebAuthn type.
 type relyingParty interface {
 	BeginRegistration(user webauthn.User, opts ...webauthn.RegistrationOption) (
 		*protocol.CredentialCreation,
@@ -39,7 +41,13 @@ type relyingParty interface {
 	) (webauthn.User, *webauthn.Credential, error)
 }
 
+// creationParser parses a registration response body into the upstream
+// ParsedCredentialCreationData. Pluggable so tests can inject malformed input
+// without going through HTTP encoding rules.
 type creationParser func([]byte) (*protocol.ParsedCredentialCreationData, error)
+
+// assertionParser parses a login response body into the upstream
+// ParsedCredentialAssertionData. Mirror of creationParser for the login path.
 type assertionParser func([]byte) (*protocol.ParsedCredentialAssertionData, error)
 
 // Service runs WebAuthn passkey registration and login ceremonies.
@@ -77,6 +85,8 @@ func NewService(store Store, config Config) (*Service, error) {
 	return newService(store, config, rp)
 }
 
+// newService is the test seam used to inject a fake relyingParty. Production
+// code routes through NewService, which constructs the real upstream library.
 func newService(store Store, config Config, rp relyingParty) (*Service, error) {
 	if store == nil {
 		return nil, errors.New("passkey: store is required")
@@ -97,6 +107,8 @@ func newService(store Store, config Config, rp relyingParty) (*Service, error) {
 	}, nil
 }
 
+// validateConfig rejects Config values missing the relying-party fields that
+// the upstream library and ceremony correctness rely on.
 func validateConfig(config Config) error {
 	if strings.TrimSpace(config.RPID) == "" {
 		return errors.New("passkey: RP ID is required")
@@ -122,6 +134,10 @@ func validateConfig(config Config) error {
 	return nil
 }
 
+// passkeyAuthenticatorSelection returns the AuthenticatorSelection criteria
+// the package mandates for every ceremony: resident-key required, user
+// verification required. Centralizing the choice keeps Begin and Finish in
+// agreement and makes the security posture explicit at one read.
 func passkeyAuthenticatorSelection() protocol.AuthenticatorSelection {
 	return protocol.AuthenticatorSelection{
 		RequireResidentKey: protocol.ResidentKeyRequired(),
@@ -130,12 +146,21 @@ func passkeyAuthenticatorSelection() protocol.AuthenticatorSelection {
 	}
 }
 
+// sessionRequiringUserVerification overwrites the session's UserVerification
+// flag to Required before the ceremony-finish call.
+//
+// Defends against a downgrade attack where the verifying parse runs against a
+// session whose UserVerification was lowered after the begin step: even if a
+// stale or tampered SessionData claims a weaker flag, the upstream library
+// receives Required.
 func sessionRequiringUserVerification(session webauthn.SessionData) webauthn.SessionData {
 	session.UserVerification = protocol.VerificationRequired
 
 	return session
 }
 
+// enforcedTimeout produces a TimeoutConfig that the upstream library actually
+// honors. Without Enforce=true the library treats the duration as advisory.
 func enforcedTimeout(timeout time.Duration) webauthn.TimeoutConfig {
 	return webauthn.TimeoutConfig{
 		Enforce:    true,
@@ -144,6 +169,8 @@ func enforcedTimeout(timeout time.Duration) webauthn.TimeoutConfig {
 	}
 }
 
+// registrationTimeout returns the configured registration ceremony timeout
+// or the package default when unset.
 func registrationTimeout(config Config) time.Duration {
 	if config.RegistrationTimeout != 0 {
 		return config.RegistrationTimeout
@@ -152,6 +179,8 @@ func registrationTimeout(config Config) time.Duration {
 	return defaultRegistrationTimeout
 }
 
+// loginTimeout returns the configured login ceremony timeout or the package
+// default when unset.
 func loginTimeout(config Config) time.Duration {
 	if config.LoginTimeout != 0 {
 		return config.LoginTimeout
@@ -160,6 +189,9 @@ func loginTimeout(config Config) time.Duration {
 	return defaultLoginTimeout
 }
 
+// identityForCredential derives the authkit.Identity that names the verified
+// passkey ceremony output: Provider scoped to the relying party, Subject as
+// base64url(userHandle), CredentialID as base64url(credentialID).
 func identityForCredential(rpID string, userHandle []byte, credentialID []byte) authkit.Identity {
 	return authkit.Identity{
 		Provider:     providerPrefix + rpID,
@@ -168,6 +200,8 @@ func identityForCredential(rpID string, userHandle []byte, credentialID []byte) 
 	}
 }
 
+// credentialIDString renders credentialID as the base64url form used in
+// authkit identity subjects and error messages.
 func credentialIDString(credentialID []byte) string {
 	return base64.RawURLEncoding.EncodeToString(credentialID)
 }

@@ -21,14 +21,23 @@ var (
 	ErrCloneWarning = errors.New("passkey: clone warning")
 )
 
+// unauthenticated wraps reason as an [authkit.ErrUnauthenticated] so callers
+// can detect auth failures with [errors.Is] without inspecting message strings.
 func unauthenticated(reason string) error {
 	return fmt.Errorf("%w: %s", authkit.ErrUnauthenticated, reason)
 }
 
+// cloneWarning returns the error that signals an authenticator clone-warning
+// rejection. The error chain carries both authkit.ErrUnauthenticated (so the
+// caller treats it as a login failure) and ErrCloneWarning (so the caller can
+// surface remediation guidance specific to a possibly-cloned credential).
 func cloneWarning() error {
 	return fmt.Errorf("%w: %w", authkit.ErrUnauthenticated, ErrCloneWarning)
 }
 
+// internalError wraps err as an [authkit.ErrInternal] annotated with the
+// failing operation name so collaborator failures stay distinguishable from
+// caller-facing rejections.
 func internalError(op string, err error) error {
 	return fmt.Errorf("%w: passkey: %s: %w", authkit.ErrInternal, op, err)
 }

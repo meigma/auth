@@ -74,6 +74,11 @@ func (s *Service) FinishLogin(ctx context.Context, req FinishLoginRequest) (Fini
 		CredentialID: cloneBytes(storedCredential.CredentialID),
 		WebAuthn:     cloneWebAuthnCredential(*upstreamCredential),
 	}
+	// Clone-warning rejection: the authenticator's sign-count signaled a
+	// possible credential clone. Persist the updated counter state (so the
+	// next login compares against the latest value) then refuse the login
+	// without returning an identity. Skipping the persist would let an
+	// attacker who controls the clone replay against the old counter.
 	if upstreamCredential.Authenticator.CloneWarning {
 		if err := s.store.UpdateCredentialAfterLogin(ctx, credential); err != nil {
 			return FinishLoginResult{}, internalError("update credential after clone warning", err)
@@ -83,6 +88,10 @@ func (s *Service) FinishLogin(ctx context.Context, req FinishLoginRequest) (Fini
 	}
 
 	identity := identityForCredential(s.config.RPID, storedCredential.UserHandle, storedCredential.CredentialID)
+	// Cross-principal collision defense: a stored credential could in theory
+	// resolve to a different principal than the one the discoverable handler
+	// returned (corrupt link, racy re-link). Refuse rather than authenticate
+	// against a mismatched binding.
 	if err := s.validateLinkedPrincipal(ctx, identity, passkeyUser.user.PrincipalID); err != nil {
 		return FinishLoginResult{}, err
 	}
@@ -97,6 +106,9 @@ func (s *Service) FinishLogin(ctx context.Context, req FinishLoginRequest) (Fini
 	}, nil
 }
 
+// validateLinkedPrincipal resolves identity through the Store and confirms it
+// maps to wantPrincipalID. ErrUnresolvedIdentity is returned unchanged so the
+// caller can route the credential to onboarding rather than failing closed.
 func (s *Service) validateLinkedPrincipal(
 	ctx context.Context,
 	identity authkit.Identity,
@@ -122,6 +134,10 @@ func (s *Service) validateLinkedPrincipal(
 	return nil
 }
 
+// discoverableUserHandler is the callback go-webauthn invokes during
+// discoverable login to look up the user for a given user handle. It loads the
+// user and their credentials from the Store and constructs the WebAuthn user
+// adapter with full credential-binding validation.
 func (s *Service) discoverableUserHandler(ctx context.Context) webauthn.DiscoverableUserHandler {
 	return func(_, userHandle []byte) (webauthn.User, error) {
 		user, err := s.store.FindUserByHandle(ctx, s.config.RPID, userHandle)

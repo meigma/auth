@@ -8,6 +8,10 @@ import (
 	"github.com/meigma/authkit"
 )
 
+// validateRegistrationResult enforces that the Store's RegistrationResult
+// matches the ceremony-verified Registration the package handed it. The four
+// helpers below isolate the user, credential, and link checks so the failing
+// invariant is named in the error.
 func validateRegistrationResult(result RegistrationResult, expected Registration) error {
 	if err := validateRegistrationUser(result.User, expected.User); err != nil {
 		return err
@@ -22,6 +26,8 @@ func validateRegistrationResult(result RegistrationResult, expected Registration
 	return nil
 }
 
+// validateRegistrationUser confirms the Store returned the same RPID,
+// PrincipalID, and Handle as the ceremony produced.
 func validateRegistrationUser(got User, want User) error {
 	switch {
 	case got.RPID != want.RPID:
@@ -35,6 +41,10 @@ func validateRegistrationUser(got User, want User) error {
 	return nil
 }
 
+// validateRegistrationCredential confirms the stored Credential carries the
+// RPID, PrincipalID, UserHandle, CredentialID, and (if set) inner WebAuthn.ID
+// the ceremony verified. A mismatch here would let a Store smuggle in a record
+// bound to different principal or RP material.
 func validateRegistrationCredential(got Credential, want Credential) error {
 	switch {
 	case got.RPID != want.RPID:
@@ -52,6 +62,9 @@ func validateRegistrationCredential(got Credential, want Credential) error {
 	return nil
 }
 
+// validateRegistrationLink confirms the Store linked the verified ceremony
+// identity to the principal that drove registration. A mismatch here would
+// silently link a passkey to the wrong principal.
 func validateRegistrationLink(got authkit.ExternalIdentity, expected Registration) error {
 	switch {
 	case got.Provider != expected.Identity.Provider:

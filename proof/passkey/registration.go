@@ -135,6 +135,9 @@ func (s *Service) FinishRegistration(
 	}, nil
 }
 
+// registrationUser returns the passkey user for a Begin ceremony. It reuses
+// the existing user record when the principal already has one (so additional
+// passkeys join the same UserHandle) and otherwise mints a fresh random handle.
 func (s *Service) registrationUser(
 	ctx context.Context,
 	req BeginRegistrationRequest,
@@ -168,6 +171,10 @@ func (s *Service) registrationUser(
 	return cloneUser(user), nil, nil
 }
 
+// finishRegistrationUser validates the caller-supplied session user from
+// FinishRegistration against the relying party and the request's PrincipalID.
+// Rejects sessions whose user fields disagree with the begin step so a
+// tampered session cannot bind a credential to the wrong principal.
 func (s *Service) finishRegistrationUser(req FinishRegistrationRequest) (User, error) {
 	user := req.User
 	if user.RPID == "" && user.PrincipalID == "" && len(user.Handle) == 0 {
@@ -192,6 +199,9 @@ func (s *Service) finishRegistrationUser(req FinishRegistrationRequest) (User, e
 	return cloneUser(user), nil
 }
 
+// credentialExclusions builds the WebAuthn excludeCredentials list so an
+// authenticator the user has already registered will not be re-registered
+// silently (preventing a duplicate that the user thinks is a separate device).
 func credentialExclusions(user webAuthnUser) []protocol.CredentialDescriptor {
 	credentials := user.WebAuthnCredentials()
 	if len(credentials) == 0 {
