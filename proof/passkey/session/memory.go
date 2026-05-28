@@ -31,6 +31,8 @@ type MemoryStore struct {
 	sessions map[string]memorySession
 }
 
+var _ Store = (*MemoryStore)(nil)
+
 // memorySession is the in-memory record for one ceremony's session data,
 // keyed by the kind it belongs to so cross-flow redemption fails fast.
 type memorySession struct {
