@@ -64,6 +64,9 @@ func (p Provider) Validate() error {
 	return nil
 }
 
+// validateHTTPSURL rejects raw values that are empty, contain surrounding whitespace,
+// or are not absolute https:// URLs with a host. The HTTPS requirement defends
+// against issuer or JWKS configuration that would otherwise allow on-path tampering.
 func validateHTTPSURL(name string, raw string) error {
 	if strings.TrimSpace(raw) == "" {
 		return fmt.Errorf("oidc: provider %s is required", name)
@@ -80,6 +83,10 @@ func validateHTTPSURL(name string, raw string) error {
 	return nil
 }
 
+// signingAlgorithms resolves the provider's SupportedSigningAlgorithms (or the
+// RS256 default) to typed [jwa.SignatureAlgorithm] values, rejecting unknown,
+// empty, or symmetric algorithms. Symmetric algorithms are refused because they
+// would let an attacker who obtains the JWKS verifier key impersonate the issuer.
 func (p Provider) signingAlgorithms() ([]jwa.SignatureAlgorithm, error) {
 	names := p.SupportedSigningAlgorithms
 	if len(names) == 0 {

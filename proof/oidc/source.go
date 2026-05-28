@@ -64,6 +64,8 @@ func (s *StaticProviderSource) FindProvider(ctx context.Context, issuer string) 
 	return cloneProvider(provider), nil
 }
 
+// cloneProvider returns a deep copy of provider so callers cannot mutate the
+// audience, signing-algorithm, or forwarded-claim slices the source retains.
 func cloneProvider(provider Provider) Provider {
 	provider.Audiences = cloneStrings(provider.Audiences)
 	provider.SupportedSigningAlgorithms = cloneStrings(provider.SupportedSigningAlgorithms)
@@ -72,6 +74,7 @@ func cloneProvider(provider Provider) Provider {
 	return provider
 }
 
+// cloneStrings returns a defensive copy of values, returning nil for empty input.
 func cloneStrings(values []string) []string {
 	if len(values) == 0 {
 		return nil
@@ -83,6 +86,7 @@ func cloneStrings(values []string) []string {
 	return cloned
 }
 
+// cloneClaimPaths returns a deep copy of paths, returning nil for empty input.
 func cloneClaimPaths(paths []authkit.ClaimPath) []authkit.ClaimPath {
 	if len(paths) == 0 {
 		return nil
@@ -96,6 +100,7 @@ func cloneClaimPaths(paths []authkit.ClaimPath) []authkit.ClaimPath {
 	return cloned
 }
 
+// cloneClaimPath returns a defensive copy of path, returning nil for empty input.
 func cloneClaimPath(path authkit.ClaimPath) authkit.ClaimPath {
 	if len(path) == 0 {
 		return nil
@@ -107,6 +112,8 @@ func cloneClaimPath(path authkit.ClaimPath) authkit.ClaimPath {
 	return cloned
 }
 
+// claimPathKey serializes path into a deterministic dedup key. Returns the empty
+// string when path is invalid so the caller can skip it.
 func claimPathKey(path authkit.ClaimPath) string {
 	if !path.Valid() {
 		return ""
@@ -115,6 +122,8 @@ func claimPathKey(path authkit.ClaimPath) string {
 	return strings.Join(path, "\x00")
 }
 
+// cloneClaimValue returns a deep copy of value covering the JSON-decoded shapes
+// that token claims can carry. Other scalars are returned as-is.
 func cloneClaimValue(value any) any {
 	switch typed := value.(type) {
 	case map[string]any:

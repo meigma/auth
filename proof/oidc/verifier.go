@@ -37,11 +37,14 @@ type Verifier struct {
 	requests map[string]*keySetRequest
 }
 
+// cachedKeySet pairs a fetched JWKS with the time it ceases to be reusable.
 type cachedKeySet struct {
 	set       jwk.Set
 	expiresAt time.Time
 }
 
+// keySetRequest carries the result of an in-flight JWKS fetch so concurrent
+// callers can wait for the same provider's keys without duplicating the request.
 type keySetRequest struct {
 	done chan struct{}
 	set  jwk.Set
@@ -138,6 +141,10 @@ func (v *Verifier) VerifyToken(ctx context.Context, rawToken string) (authkit.Id
 	return identity, nil
 }
 
+// unverifiedIssuer extracts the iss claim from rawToken without verifying its
+// signature. Used to look up the trusted provider before the verifying parse
+// runs; the same iss value is rechecked against the resolved provider before
+// the token is honored.
 func unverifiedIssuer(rawToken string) (string, error) {
 	token, err := jwt.ParseInsecure([]byte(rawToken))
 	if err != nil {
@@ -152,6 +159,9 @@ func unverifiedIssuer(rawToken string) (string, error) {
 	return issuer, nil
 }
 
+// audienceAllowed reports whether any value in token's aud claim is in the
+// resource server's accepted audiences. Returns false for tokens with no
+// audience claim so an absent aud cannot accidentally pass the gate.
 func audienceAllowed(token jwt.Token, audiences []string) bool {
 	tokenAudiences, ok := token.Audience()
 	if !ok || len(tokenAudiences) == 0 {
@@ -171,6 +181,9 @@ func audienceAllowed(token jwt.Token, audiences []string) bool {
 	return false
 }
 
+// forwardClaims projects the verified token's claims into the subset selected
+// by the verifier and provider configuration. Only paths in the merged
+// allow-list reach authkit.Identity.Claims so untrusted claims never leak.
 func (v *Verifier) forwardClaims(token jwt.Token, provider Provider) map[string]any {
 	paths := mergedForwardedClaims(provider.ForwardedClaims, v.forwardedClaims)
 	if len(paths) == 0 {
@@ -195,6 +208,9 @@ func (v *Verifier) forwardClaims(token jwt.Token, provider Provider) map[string]
 	return claims
 }
 
+// mergedForwardedClaims returns the deduplicated union of the provider's
+// forwarded-claim allow-list and the verifier's static allow-list, preserving
+// provider order then static order. Invalid paths are dropped.
 func mergedForwardedClaims(
 	providerClaims []authkit.ClaimPath,
 	staticClaims []authkit.ClaimPath,
@@ -221,6 +237,8 @@ func mergedForwardedClaims(
 	return claims
 }
 
+// tokenClaim returns the value at path inside token's verified claims, deep-copying
+// the result so subsequent mutations cannot affect the underlying token.
 func tokenClaim(token jwt.Token, path authkit.ClaimPath) (any, bool) {
 	var value any
 	if err := token.Get(path[0], &value); err != nil {
@@ -241,6 +259,8 @@ func tokenClaim(token jwt.Token, path authkit.ClaimPath) (any, bool) {
 	return cloneClaimValue(resolved), true
 }
 
+// setClaim writes value into claims under the nested path, creating intermediate
+// maps as needed. Non-map intermediate values are overwritten with a fresh map.
 func setClaim(claims map[string]any, path authkit.ClaimPath, value any) {
 	current := claims
 	for _, segment := range path[:len(path)-1] {
@@ -255,6 +275,9 @@ func setClaim(claims map[string]any, path authkit.ClaimPath, value any) {
 	current[path[len(path)-1]] = value
 }
 
+// keySet returns the cached JWKS for provider when fresh, coalesces concurrent
+// fetches so multiple verifications never hammer the JWKS endpoint at once, and
+// caches successful results until keySetCacheTTL elapses.
 func (v *Verifier) keySet(ctx context.Context, provider Provider) (jwk.Set, error) {
 	now := v.clock()
 	cacheKey, err := keySetCacheKey(provider)
@@ -299,6 +322,9 @@ func (v *Verifier) keySet(ctx context.Context, provider Provider) (jwk.Set, erro
 	return req.set, req.err
 }
 
+// keySetCacheKey derives the cache key for a provider's JWKS by combining the
+// JWKS URL with the resolved signing-algorithm allow-list, so an algorithm
+// reconfiguration invalidates any previously-cached keys.
 func keySetCacheKey(provider Provider) (string, error) {
 	algorithms, err := provider.signingAlgorithms()
 	if err != nil {
@@ -313,6 +339,9 @@ func keySetCacheKey(provider Provider) (string, error) {
 	return provider.JWKSURL + "\x00" + strings.Join(names, ","), nil
 }
 
+// fetchKeySet retrieves and constrains the JWKS at provider.JWKSURL. The body
+// is capped at maxJWKSBytes so a hostile or oversized response cannot exhaust
+// memory, and only keys allowed by the provider's signing-algorithm list survive.
 func (v *Verifier) fetchKeySet(ctx context.Context, provider Provider) (jwk.Set, error) {
 	httpReq, err := http.NewRequestWithContext(ctx, http.MethodGet, provider.JWKSURL, nil)
 	if err != nil {
@@ -349,6 +378,9 @@ func (v *Verifier) fetchKeySet(ctx context.Context, provider Provider) (jwk.Set,
 	return constrained, nil
 }
 
+// constrainKeySet narrows set to the public verification keys allowed by the
+// provider's signing-algorithm list. Returns an error when no keys survive so
+// the caller fails closed rather than verifying against an empty key set.
 func constrainKeySet(set jwk.Set, provider Provider) (jwk.Set, error) {
 	allowed, err := provider.signingAlgorithms()
 	if err != nil {
@@ -384,6 +416,10 @@ func constrainKeySet(set jwk.Set, provider Provider) (jwk.Set, error) {
 	return constrained, nil
 }
 
+// verificationKey returns key as a public verification key when the JWKS entry
+// is allowed for token verification under the provider's signing-algorithm list.
+// Keys with explicit non-matching alg, or unallowed use/key_ops, are skipped.
+// The single-allowed-algorithm branch sets alg on the key so jwt.Parse can find it.
 func verificationKey(
 	key jwk.Key,
 	allowed []jwa.SignatureAlgorithm,
@@ -419,6 +455,10 @@ func verificationKey(
 	return publicKey, true, nil
 }
 
+// keyAllowsVerification reports whether key's JWK use/key_ops declare it usable
+// for signature verification. Keys explicitly marked for encryption or omitting
+// the verify key_op are refused so a JWKS that mixes purposes cannot smuggle a
+// key intended for a different operation into the verification path.
 func keyAllowsVerification(key jwk.Key) bool {
 	if usage, ok := key.KeyUsage(); ok && usage != jwk.ForSignature.String() {
 		return false
@@ -432,6 +472,8 @@ func keyAllowsVerification(key jwk.Key) bool {
 	return slices.Contains(ops, jwk.KeyOpVerify)
 }
 
+// unauthenticated wraps reason as an [authkit.ErrUnauthenticated] so callers can
+// detect auth failures with [errors.Is] without inspecting message strings.
 func unauthenticated(reason string) error {
 	return fmt.Errorf("%w: %s", authkit.ErrUnauthenticated, reason)
 }

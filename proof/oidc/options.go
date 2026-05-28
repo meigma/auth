@@ -12,6 +12,7 @@ const (
 	defaultKeySetCacheTTL = 5 * time.Minute
 )
 
+// options is the resolved configuration consumed by a Verifier.
 type options struct {
 	httpClient      *http.Client
 	clock           func() time.Time
@@ -23,6 +24,7 @@ type options struct {
 // Option configures a Verifier.
 type Option func(*options)
 
+// defaultOptions returns the baseline options applied before any caller-supplied Option.
 func defaultOptions() options {
 	return options{
 		httpClient:     &http.Client{Timeout: defaultHTTPTimeout},
