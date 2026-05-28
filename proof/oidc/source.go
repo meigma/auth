@@ -27,6 +27,8 @@ type StaticProviderSource struct {
 	providers map[string]Provider
 }
 
+var _ ProviderSource = (*StaticProviderSource)(nil)
+
 // NewStaticProviderSource constructs a static provider source.
 func NewStaticProviderSource(providers ...Provider) (*StaticProviderSource, error) {
 	source := &StaticProviderSource{
