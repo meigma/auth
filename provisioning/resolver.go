@@ -25,8 +25,8 @@ type ResolverOptions struct {
 	// Factory maps unresolved identities to principal creation requests.
 	Factory PrincipalFactory
 
-	// RuleSource lists provisioning rules used for initial role assignment.
-	RuleSource authkit.ProvisioningRuleLister
+	// RuleLister lists provisioning rules used for initial role assignment.
+	RuleLister authkit.ProvisioningRuleLister
 }
 
 // Resolver resolves linked identities and provisions allowed unresolved identities.
@@ -34,8 +34,10 @@ type Resolver struct {
 	resolver    authkit.PrincipalResolver
 	provisioner authkit.IdentityProvisioner
 	factory     PrincipalFactory
-	ruleSource  authkit.ProvisioningRuleLister
+	ruleLister  authkit.ProvisioningRuleLister
 }
+
+var _ authkit.PrincipalResolver = (*Resolver)(nil)
 
 // NewResolver constructs an auto-provisioning principal resolver.
 func NewResolver(opts ResolverOptions) (*Resolver, error) {
@@ -53,7 +55,7 @@ func NewResolver(opts ResolverOptions) (*Resolver, error) {
 		resolver:    opts.Resolver,
 		provisioner: opts.Provisioner,
 		factory:     opts.Factory,
-		ruleSource:  opts.RuleSource,
+		ruleLister:  opts.RuleLister,
 	}, nil
 }
 
@@ -66,6 +68,8 @@ func (r *Resolver) ResolveIdentity(
 	if err == nil {
 		return principal, nil
 	}
+	// Only ErrUnresolvedIdentity triggers provisioning; fail closed on every other resolver
+	// error so unexpected store failures cannot silently spawn principals.
 	if !errors.Is(err, authkit.ErrUnresolvedIdentity) {
 		return nil, err
 	}
@@ -75,6 +79,8 @@ func (r *Resolver) ResolveIdentity(
 		return nil, fmt.Errorf("provisioning: build principal request: %w", factoryErr)
 	}
 	if !ok {
+		// Factory denied provisioning; return the original unresolved error so callers
+		// can errors.Is it the same way they would without provisioning enabled.
 		return nil, err
 	}
 
@@ -95,12 +101,14 @@ func (r *Resolver) ResolveIdentity(
 	return &result.Principal, nil
 }
 
+// initialRoleIDs collects deduplicated role IDs from enabled rules whose condition matches
+// identity. Returns (nil, nil) when no RuleLister is configured.
 func (r *Resolver) initialRoleIDs(ctx context.Context, identity authkit.Identity) ([]string, error) {
-	if r.ruleSource == nil {
+	if r.ruleLister == nil {
 		return nil, nil
 	}
 
-	rules, err := r.ruleSource.ListProvisioningRules(ctx)
+	rules, err := r.ruleLister.ListProvisioningRules(ctx)
 	if err != nil {
 		return nil, fmt.Errorf("provisioning: list provisioning rules: %w", err)
 	}
@@ -108,11 +116,16 @@ func (r *Resolver) initialRoleIDs(ctx context.Context, identity authkit.Identity
 	return matchRules(ctx, identity, rules), nil
 }
 
-// MatchRules returns local role IDs assigned by provisioning rules for identity.
+// MatchRules returns deduplicated local role IDs assigned by enabled provisioning rules whose
+// condition matches identity. Evaluation runs against [context.Background]; use within the
+// [Resolver] for cancellable evaluation.
 func MatchRules(identity authkit.Identity, rules []authkit.ProvisioningRule) []string {
 	return matchRules(context.Background(), identity, rules)
 }
 
+// matchRules applies rules to identity and returns deduplicated role IDs. Rules whose Enabled
+// flag is false, whose Provider does not match identity, or whose Condition does not evaluate
+// to true are skipped.
 func matchRules(ctx context.Context, identity authkit.Identity, rules []authkit.ProvisioningRule) []string {
 	if len(rules) == 0 {
 		return nil

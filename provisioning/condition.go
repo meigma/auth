@@ -4,15 +4,10 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"reflect"
-	"slices"
 	"strings"
 	"sync"
 
 	"github.com/google/cel-go/cel"
-	"github.com/google/cel-go/common/types"
-	"github.com/google/cel-go/common/types/ref"
-	"github.com/google/cel-go/common/types/traits"
 
 	"github.com/meigma/authkit"
 )
@@ -20,21 +15,11 @@ import (
 const (
 	// MaxConditionBytes is the maximum UTF-8 byte length accepted for a CEL condition.
 	MaxConditionBytes = 4096
-
-	conditionCostLimit uint64 = 10_000
 )
 
-const (
-	conditionInterruptCheckFrequency = 100
-)
-
-//nolint:gochecknoglobals // CEL environment construction is expensive and intentionally cached process-wide.
-var conditionEnvironment struct {
-	once sync.Once
-	env  *cel.Env
-	err  error
-}
-
+// conditionProgramCache memoises compiled CEL programs across rule evaluations. Entries are
+// immutable once cached; readers hold the RLock while evaluating against the cached program.
+//
 //nolint:gochecknoglobals // Compiled CEL programs are reusable and safe to share across rule evaluations.
 var conditionProgramCache struct {
 	mu       sync.RWMutex
@@ -53,6 +38,9 @@ func ValidateCondition(condition string) error {
 	return err
 }
 
+// conditionMatches evaluates condition against identity and reports whether the result is true.
+// Returns false on any error path (compile, evaluate, non-bool output) so an evaluation failure
+// never grants roles.
 func conditionMatches(ctx context.Context, identity authkit.Identity, condition string) bool {
 	prg, err := compileCondition(condition)
 	if err != nil {
@@ -72,14 +60,21 @@ func conditionMatches(ctx context.Context, identity authkit.Identity, condition 
 		"claims": claims,
 	})
 	if err != nil {
+		// Fail closed when the CEL runtime returns an error (missing claim, cost overrun,
+		// context cancellation). The rule does not match.
 		return false
 	}
 
 	result, ok := out.Value().(bool)
 
+	// Fail closed when the CEL program produced a value that is not a Go bool. Compile-time
+	// type-checking should catch this, but the runtime fallback prevents silent grants.
 	return ok && result
 }
 
+// compileCondition normalises, validates, and compiles condition into a runnable CEL program.
+// Successful compilations are cached; cache miss-then-set races resolve to the first cached
+// program (see cacheConditionProgram).
 func compileCondition(condition string) (cel.Program, error) {
 	condition = NormalizeCondition(condition)
 	if condition == "" {
@@ -101,10 +96,15 @@ func compileCondition(condition string) (cel.Program, error) {
 	if issues.Err() != nil {
 		return nil, fmt.Errorf("provisioning: compile condition: %w", issues.Err())
 	}
+	// Reject non-bool AST output at compile time so conditionMatches' runtime bool assertion
+	// never has to absorb a type confusion.
 	if !ast.OutputType().IsExactType(cel.BoolType) {
 		return nil, fmt.Errorf("provisioning: condition must produce bool, got %s", ast.OutputType())
 	}
 
+	// CostLimit and InterruptCheckFrequency bound evaluation so a hostile or buggy condition
+	// cannot run unbounded; OptOptimize folds constants at compile time so the per-call cost
+	// is closer to the AST shape than the source.
 	prg, err := env.Program(
 		ast,
 		cel.CostLimit(conditionCostLimit),
@@ -118,6 +118,7 @@ func compileCondition(condition string) (cel.Program, error) {
 	return cacheConditionProgram(condition, prg), nil
 }
 
+// cachedConditionProgram returns the cached CEL program for condition if one exists.
 func cachedConditionProgram(condition string) (cel.Program, bool) {
 	conditionProgramCache.mu.RLock()
 	defer conditionProgramCache.mu.RUnlock()
@@ -131,6 +132,9 @@ func cachedConditionProgram(condition string) (cel.Program, bool) {
 	return prg, ok
 }
 
+// cacheConditionProgram stores prg under condition and returns the canonical cached program.
+// Concurrent compilations may race; the first writer wins and later writers return its program
+// so all callers share a single cel.Program instance per condition.
 func cacheConditionProgram(condition string, prg cel.Program) cel.Program {
 	conditionProgramCache.mu.Lock()
 	defer conditionProgramCache.mu.Unlock()
@@ -145,133 +149,4 @@ func cacheConditionProgram(condition string, prg cel.Program) cel.Program {
 	conditionProgramCache.programs[condition] = prg
 
 	return prg
-}
-
-func getConditionEnv() (*cel.Env, error) {
-	conditionEnvironment.once.Do(func() {
-		conditionEnvironment.env, conditionEnvironment.err = cel.NewEnv(
-			cel.Variable("identity", cel.MapType(cel.StringType, cel.StringType)),
-			cel.Variable("claims", cel.MapType(cel.StringType, cel.DynType)),
-			cel.Function(
-				"hasAny",
-				cel.Overload(
-					"has_any_dyn_list_string",
-					[]*cel.Type{cel.DynType, cel.ListType(cel.StringType)},
-					cel.BoolType,
-					cel.BinaryBinding(func(value ref.Val, accepted ref.Val) ref.Val {
-						return types.Bool(valueHasAny(value, acceptedStrings(accepted)))
-					}),
-				),
-			),
-			cel.Function(
-				"hasToken",
-				cel.Overload(
-					"has_token_dyn_string",
-					[]*cel.Type{cel.DynType, cel.StringType},
-					cel.BoolType,
-					cel.BinaryBinding(func(value ref.Val, token ref.Val) ref.Val {
-						tokenString, ok := stringValue(token)
-						if !ok || tokenString == "" {
-							return types.False
-						}
-
-						return types.Bool(valueHasToken(value, tokenString))
-					}),
-				),
-			),
-		)
-	})
-
-	return conditionEnvironment.env, conditionEnvironment.err
-}
-
-func acceptedStrings(value ref.Val) map[string]struct{} {
-	accepted := make(map[string]struct{})
-	forEachString(value, func(item string) {
-		accepted[item] = struct{}{}
-	})
-
-	return accepted
-}
-
-func valueHasAny(value ref.Val, accepted map[string]struct{}) bool {
-	if len(accepted) == 0 {
-		return false
-	}
-
-	matched := false
-	forEachString(value, func(item string) {
-		if _, ok := accepted[item]; ok {
-			matched = true
-		}
-	})
-
-	return matched
-}
-
-func valueHasToken(value ref.Val, token string) bool {
-	matched := false
-	forEachString(value, func(item string) {
-		if slices.Contains(strings.Fields(item), token) {
-			matched = true
-		}
-	})
-
-	return matched
-}
-
-func forEachString(value ref.Val, visit func(string)) {
-	if item, ok := stringValue(value); ok {
-		visit(item)
-
-		return
-	}
-
-	if list, ok := value.(traits.Lister); ok {
-		iter := list.Iterator()
-		for iter.HasNext() == types.True {
-			if item, ok := stringValue(iter.Next()); ok {
-				visit(item)
-			}
-		}
-
-		return
-	}
-
-	switch native := value.Value().(type) {
-	case []string:
-		for _, item := range native {
-			visit(item)
-		}
-	case []any:
-		for _, item := range native {
-			if text, ok := item.(string); ok {
-				visit(text)
-			}
-		}
-	case []ref.Val:
-		for _, item := range native {
-			if text, ok := stringValue(item); ok {
-				visit(text)
-			}
-		}
-	}
-}
-
-func stringValue(value ref.Val) (string, bool) {
-	if value == nil {
-		return "", false
-	}
-
-	if text, ok := value.Value().(string); ok {
-		return text, true
-	}
-
-	native, err := value.ConvertToNative(reflect.TypeFor[string]())
-	if err != nil {
-		return "", false
-	}
-	text, ok := native.(string)
-
-	return text, ok
 }

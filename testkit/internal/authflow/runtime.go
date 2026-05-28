@@ -209,7 +209,7 @@ func NewRuntime(ctx context.Context, store Store, opts ...Option) (*Runtime, err
 		Resolver:    store,
 		Provisioner: store,
 		Factory:     principalFromIdentity,
-		RuleSource:  store,
+		RuleLister:  store,
 	})
 	if err != nil {
 		return nil, fmt.Errorf("authflow: create identity exchange resolver: %w", err)
