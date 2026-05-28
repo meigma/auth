@@ -22,8 +22,8 @@ type IssuedToken struct {
 	// ID is the stable lookup identifier embedded in the token.
 	ID string
 
-	// Plaintext is the full token secret shown once to the caller.
-	Plaintext string
+	// Token is the full opaque token shown once to the caller (format: ak_<id>_<secret>).
+	Token string
 
 	// ExpiresAt is the time after which the token must no longer authenticate.
 	ExpiresAt time.Time

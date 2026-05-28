@@ -60,7 +60,7 @@ func (s *Service) IssueToken(ctx context.Context, req IssueRequest) (IssuedToken
 
 	tokenID := rand.Text()
 	secret := rand.Text()
-	plaintext := formatToken(tokenID, secret)
+	token := formatToken(tokenID, secret)
 
 	if err := s.store.CreateToken(ctx, StoredToken{
 		ID:          tokenID,
@@ -74,18 +74,18 @@ func (s *Service) IssueToken(ctx context.Context, req IssueRequest) (IssuedToken
 
 	return IssuedToken{
 		ID:        tokenID,
-		Plaintext: plaintext,
+		Token:     token,
 		ExpiresAt: req.ExpiresAt,
 	}, nil
 }
 
-// VerifyAPIToken authenticates plaintext and returns its API-token metadata.
-func (s *Service) VerifyAPIToken(ctx context.Context, plaintext string) (VerifiedToken, error) {
+// VerifyAPIToken authenticates token and returns its API-token metadata.
+func (s *Service) VerifyAPIToken(ctx context.Context, token string) (VerifiedToken, error) {
 	if err := ctx.Err(); err != nil {
 		return VerifiedToken{}, err
 	}
 
-	tokenID, secret, ok := parseToken(plaintext)
+	tokenID, secret, ok := parseToken(token)
 	if !ok {
 		return VerifiedToken{}, unauthenticated("malformed token")
 	}
@@ -144,8 +144,8 @@ func formatToken(tokenID string, secret string) string {
 	return tokenPartPrefix + tokenID + tokenSeparator + secret
 }
 
-func parseToken(plaintext string) (string, string, bool) {
-	rest, ok := strings.CutPrefix(plaintext, tokenPartPrefix)
+func parseToken(token string) (string, string, bool) {
+	rest, ok := strings.CutPrefix(token, tokenPartPrefix)
 	if !ok {
 		return "", "", false
 	}
