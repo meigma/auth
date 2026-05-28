@@ -20,6 +20,10 @@ const (
 	conditionInterruptCheckFrequency = 100
 )
 
+// conditionEnvironment holds the shared CEL environment. Construction is expensive (declares
+// variables, registers hasAny/hasToken overloads) and the environment itself is immutable, so
+// the struct is initialised lazily under [sync.Once] and reused across all rule evaluations.
+//
 //nolint:gochecknoglobals // CEL environment construction is expensive and intentionally cached process-wide.
 var conditionEnvironment struct {
 	once sync.Once
@@ -27,6 +31,9 @@ var conditionEnvironment struct {
 	err  error
 }
 
+// getConditionEnv returns the shared CEL environment, building it on first call. Any
+// construction error is captured and returned on every subsequent call so callers fail closed
+// instead of receiving a half-built environment.
 func getConditionEnv() (*cel.Env, error) {
 	conditionEnvironment.once.Do(func() {
 		conditionEnvironment.env, conditionEnvironment.err = cel.NewEnv(
@@ -65,6 +72,7 @@ func getConditionEnv() (*cel.Env, error) {
 	return conditionEnvironment.env, conditionEnvironment.err
 }
 
+// acceptedStrings flattens a CEL value into a set of unique strings for set-membership tests.
 func acceptedStrings(value ref.Val) map[string]struct{} {
 	accepted := make(map[string]struct{})
 	forEachString(value, func(item string) {
@@ -74,6 +82,8 @@ func acceptedStrings(value ref.Val) map[string]struct{} {
 	return accepted
 }
 
+// valueHasAny reports whether any string drawn from value is present in accepted. Used by the
+// hasAny CEL overload to compare a claim against a fixed allow-list.
 func valueHasAny(value ref.Val, accepted map[string]struct{}) bool {
 	if len(accepted) == 0 {
 		return false
@@ -89,6 +99,8 @@ func valueHasAny(value ref.Val, accepted map[string]struct{}) bool {
 	return matched
 }
 
+// valueHasToken reports whether token appears as a whitespace-delimited word in any string
+// drawn from value. Used by the hasToken CEL overload to inspect space-separated scope claims.
 func valueHasToken(value ref.Val, token string) bool {
 	matched := false
 	forEachString(value, func(item string) {
@@ -100,6 +112,9 @@ func valueHasToken(value ref.Val, token string) bool {
 	return matched
 }
 
+// forEachString invokes visit for every string drawn from value. The three-tier fallback
+// (direct string, traits.Lister iteration, reflection over Go native slices) covers the
+// distinct shapes a JSON-decoded claim may take inside CEL.
 func forEachString(value ref.Val, visit func(string)) {
 	if item, ok := stringValue(value); ok {
 		visit(item)
@@ -138,6 +153,8 @@ func forEachString(value ref.Val, visit func(string)) {
 	}
 }
 
+// stringValue converts a CEL ref.Val to a Go string. Returns ("", false) when value is nil or
+// cannot be represented as a string by either direct assertion or CEL's native conversion.
 func stringValue(value ref.Val) (string, bool) {
 	if value == nil {
 		return "", false
