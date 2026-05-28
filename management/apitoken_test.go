@@ -22,7 +22,7 @@ func TestServiceIssueAPITokenIssuesForExistingPrincipal(t *testing.T) {
 	apiTokens := newFakeAPITokens()
 	apiTokens.issued = apikey.IssuedToken{
 		ID:        testTokenID,
-		Plaintext: testTokenSecret,
+		Token:     testToken,
 		ExpiresAt: expiresAt,
 	}
 	principal := authkit.Principal{
@@ -53,7 +53,7 @@ func TestServiceIssueAPITokenIssuesForExistingPrincipal(t *testing.T) {
 	assert.Equal(t, management.IssuedAPIToken{
 		ID:          testTokenID,
 		PrincipalID: testPrincipalID,
-		Plaintext:   testTokenSecret,
+		Token:       testToken,
 		ExpiresAt:   expiresAt,
 	}, issued)
 }

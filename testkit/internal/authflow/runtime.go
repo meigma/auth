@@ -98,7 +98,7 @@ type Runtime struct {
 	// Principal is the bootstrap principal that owns the startup API token.
 	Principal authkit.Principal
 
-	// SeedAPIToken is the plaintext startup API token shown once on stdout.
+	// SeedAPIToken is the startup API token shown once on stdout.
 	SeedAPIToken string
 
 	// SeedAPITokenExpiresAt is when SeedAPIToken stops being accepted for exchange.
@@ -250,7 +250,7 @@ func NewRuntime(ctx context.Context, store Store, opts ...Option) (*Runtime, err
 		OIDCVerifier:          oidcVerifier,
 		Passkeys:              passkeys,
 		Principal:             principal,
-		SeedAPIToken:          seedToken.Plaintext,
+		SeedAPIToken:          seedToken.Token,
 		SeedAPITokenExpiresAt: seedToken.ExpiresAt,
 	}, nil
 }
@@ -278,17 +278,17 @@ func runtimeOptions(opts []Option) (options, error) {
 	return cfg, nil
 }
 
-// ExchangeAPIToken exchanges plaintext for an authkit access JWT.
+// ExchangeAPIToken exchanges the opaque API token for an authkit access JWT.
 func (r *Runtime) ExchangeAPIToken(
 	ctx context.Context,
-	plaintext string,
+	token string,
 ) (exchange.APITokenResult, error) {
 	if r == nil || r.Exchanger == nil {
 		return exchange.APITokenResult{}, errors.New("authflow: runtime exchanger is required")
 	}
 
 	return r.Exchanger.Exchange(ctx, exchange.APITokenRequest{
-		Plaintext: plaintext,
+		Token: token,
 	})
 }
 

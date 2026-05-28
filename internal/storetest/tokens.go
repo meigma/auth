@@ -161,7 +161,7 @@ func runTokenSuite(t *testing.T, newStore func(t *testing.T) Store) {
 		})
 		require.NoError(t, err)
 
-		verified, err := service.VerifyAPIToken(context.Background(), issued.Plaintext)
+		verified, err := service.VerifyAPIToken(context.Background(), issued.Token)
 		require.NoError(t, err)
 		assert.Equal(t, apikey.VerifiedToken{
 			ID:          issued.ID,

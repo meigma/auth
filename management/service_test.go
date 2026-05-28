@@ -378,7 +378,7 @@ func TestServiceIssueAPITokenResolvesThroughMemoryStore(t *testing.T) {
 		ExpiresAt:   now.Add(time.Hour),
 	})
 	require.NoError(t, err)
-	verified, err := tokenService.VerifyAPIToken(context.Background(), issued.Plaintext)
+	verified, err := tokenService.VerifyAPIToken(context.Background(), issued.Token)
 	require.NoError(t, err)
 	assert.Equal(t, principal.ID, issued.PrincipalID)
 	assert.Equal(t, apikey.VerifiedToken{

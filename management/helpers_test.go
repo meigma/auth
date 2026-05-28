@@ -15,7 +15,7 @@ const (
 	testPrincipalID   = "principal_1"
 	testTokenID       = "token_1"
 	testTokenName     = "deploy token"
-	testTokenSecret   = "ak_token_1_secret"
+	testToken         = "ak_token_1_secret"
 	testProvider      = "oidc"
 	testSubject       = "user-123"
 	testPrincipalName = "deploy service"
