@@ -143,7 +143,7 @@ func TestResolverAssignsInitialRolesFromProvisioningRules(t *testing.T) {
 		Resolver:    inner,
 		Provisioner: provisioner,
 		Factory:     allowFactory,
-		RuleSource: &fakeRuleSource{
+		RuleLister: &fakeRuleSource{
 			rules: []authkit.ProvisioningRule{
 				{
 					ID:            "engineering-readers",
@@ -184,14 +184,14 @@ func TestResolverPreservesUnresolvedIdentityWhenFactoryDenies(t *testing.T) {
 	assert.Empty(t, provisioner.requests)
 }
 
-func TestResolverReturnsRuleSourceError(t *testing.T) {
+func TestResolverReturnsRuleListerError(t *testing.T) {
 	ruleErr := errors.New("rules unavailable")
 	provisioner := &fakeProvisioner{}
 	resolver, err := provisioning.NewResolver(provisioning.ResolverOptions{
 		Resolver:    &fakeResolver{err: errUnresolved},
 		Provisioner: provisioner,
 		Factory:     allowFactory,
-		RuleSource:  &fakeRuleSource{err: ruleErr},
+		RuleLister:  &fakeRuleSource{err: ruleErr},
 	})
 	require.NoError(t, err)
 

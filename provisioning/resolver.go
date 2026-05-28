@@ -25,8 +25,8 @@ type ResolverOptions struct {
 	// Factory maps unresolved identities to principal creation requests.
 	Factory PrincipalFactory
 
-	// RuleSource lists provisioning rules used for initial role assignment.
-	RuleSource authkit.ProvisioningRuleLister
+	// RuleLister lists provisioning rules used for initial role assignment.
+	RuleLister authkit.ProvisioningRuleLister
 }
 
 // Resolver resolves linked identities and provisions allowed unresolved identities.
@@ -34,8 +34,10 @@ type Resolver struct {
 	resolver    authkit.PrincipalResolver
 	provisioner authkit.IdentityProvisioner
 	factory     PrincipalFactory
-	ruleSource  authkit.ProvisioningRuleLister
+	ruleLister  authkit.ProvisioningRuleLister
 }
+
+var _ authkit.PrincipalResolver = (*Resolver)(nil)
 
 // NewResolver constructs an auto-provisioning principal resolver.
 func NewResolver(opts ResolverOptions) (*Resolver, error) {
@@ -53,7 +55,7 @@ func NewResolver(opts ResolverOptions) (*Resolver, error) {
 		resolver:    opts.Resolver,
 		provisioner: opts.Provisioner,
 		factory:     opts.Factory,
-		ruleSource:  opts.RuleSource,
+		ruleLister:  opts.RuleLister,
 	}, nil
 }
 
@@ -96,11 +98,11 @@ func (r *Resolver) ResolveIdentity(
 }
 
 func (r *Resolver) initialRoleIDs(ctx context.Context, identity authkit.Identity) ([]string, error) {
-	if r.ruleSource == nil {
+	if r.ruleLister == nil {
 		return nil, nil
 	}
 
-	rules, err := r.ruleSource.ListProvisioningRules(ctx)
+	rules, err := r.ruleLister.ListProvisioningRules(ctx)
 	if err != nil {
 		return nil, fmt.Errorf("provisioning: list provisioning rules: %w", err)
 	}
