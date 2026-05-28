@@ -7,11 +7,16 @@ import (
 	"github.com/go-webauthn/webauthn/webauthn"
 )
 
+// webAuthnUser adapts the passkey package's User+Credential pair to the
+// webauthn.User interface required by the upstream go-webauthn library.
 type webAuthnUser struct {
 	user        User
 	credentials []Credential
 }
 
+// newWebAuthnUser validates that every credential is bound to user across RPID,
+// PrincipalID, UserHandle, and CredentialID before constructing the adapter, so
+// the upstream library never receives a credential that belongs to someone else.
 func newWebAuthnUser(user User, credentials []Credential) (webAuthnUser, error) {
 	validCredentials, err := credentialsForUser(user, credentials)
 	if err != nil {
@@ -49,6 +54,14 @@ func (u webAuthnUser) WebAuthnCredentials() []webauthn.Credential {
 	return credentials
 }
 
+// credentialsForUser enforces the binding invariant between a passkey User and
+// each of its stored Credentials before either reaches the upstream WebAuthn
+// library. Every credential must share the user's RPID, PrincipalID, and
+// UserHandle, must carry a non-empty CredentialID, and must keep the inner
+// WebAuthn.ID consistent with that CredentialID. Failing any of these checks
+// would let a stored record bound to a different principal pass through as if
+// it were this user's, so the function returns an error rather than skipping
+// the offending entry.
 func credentialsForUser(user User, credentials []Credential) ([]Credential, error) {
 	if len(credentials) == 0 {
 		return nil, nil
@@ -90,6 +103,8 @@ func credentialsForUser(user User, credentials []Credential) ([]Credential, erro
 	return valid, nil
 }
 
+// credentialByID returns a deep copy of the credential in credentials whose
+// CredentialID matches credentialID, reporting ok=false when none does.
 func credentialByID(credentials []Credential, credentialID []byte) (Credential, bool) {
 	for _, credential := range credentials {
 		if bytes.Equal(credential.CredentialID, credentialID) {

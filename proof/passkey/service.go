@@ -1,9 +1,6 @@
 package passkey
 
 import (
-	"bytes"
-	"context"
-	"crypto/rand"
 	"encoding/base64"
 	"errors"
 	"fmt"
@@ -23,6 +20,8 @@ const (
 	defaultLoginTimeout        = 5 * time.Minute
 )
 
+// relyingParty is the narrow seam onto go-webauthn so the package can swap in
+// a test double without depending on the concrete *webauthn.WebAuthn type.
 type relyingParty interface {
 	BeginRegistration(user webauthn.User, opts ...webauthn.RegistrationOption) (
 		*protocol.CredentialCreation,
@@ -42,7 +41,13 @@ type relyingParty interface {
 	) (webauthn.User, *webauthn.Credential, error)
 }
 
+// creationParser parses a registration response body into the upstream
+// ParsedCredentialCreationData. Pluggable so tests can inject malformed input
+// without going through HTTP encoding rules.
 type creationParser func([]byte) (*protocol.ParsedCredentialCreationData, error)
+
+// assertionParser parses a login response body into the upstream
+// ParsedCredentialAssertionData. Mirror of creationParser for the login path.
 type assertionParser func([]byte) (*protocol.ParsedCredentialAssertionData, error)
 
 // Service runs WebAuthn passkey registration and login ceremonies.
@@ -80,6 +85,8 @@ func NewService(store Store, config Config) (*Service, error) {
 	return newService(store, config, rp)
 }
 
+// newService is the test seam used to inject a fake relyingParty. Production
+// code routes through NewService, which constructs the real upstream library.
 func newService(store Store, config Config, rp relyingParty) (*Service, error) {
 	if store == nil {
 		return nil, errors.New("passkey: store is required")
@@ -100,323 +107,8 @@ func newService(store Store, config Config, rp relyingParty) (*Service, error) {
 	}, nil
 }
 
-// BeginRegistration starts a passkey registration ceremony for an existing authkit principal.
-func (s *Service) BeginRegistration(
-	ctx context.Context,
-	req BeginRegistrationRequest,
-) (BeginRegistrationResult, error) {
-	if err := ctx.Err(); err != nil {
-		return BeginRegistrationResult{}, err
-	}
-	if req.PrincipalID == "" {
-		return BeginRegistrationResult{}, errors.New("passkey: principal ID is required")
-	}
-	if req.Name == "" {
-		return BeginRegistrationResult{}, errors.New("passkey: user name is required")
-	}
-	if req.DisplayName == "" {
-		return BeginRegistrationResult{}, errors.New("passkey: user display name is required")
-	}
-
-	user, credentials, err := s.registrationUser(ctx, req)
-	if err != nil {
-		return BeginRegistrationResult{}, err
-	}
-
-	webUser, err := newWebAuthnUser(user, credentials)
-	if err != nil {
-		return BeginRegistrationResult{}, internalError("validate credentials", err)
-	}
-
-	creation, session, err := s.rp.BeginRegistration(
-		webUser,
-		webauthn.WithAuthenticatorSelection(passkeyAuthenticatorSelection()),
-		webauthn.WithExclusions(credentialExclusions(webUser)),
-	)
-	if err != nil {
-		return BeginRegistrationResult{}, internalError("begin registration", err)
-	}
-	if creation == nil || session == nil {
-		return BeginRegistrationResult{}, internalError(
-			"begin registration",
-			errors.New("relying party returned nil result"),
-		)
-	}
-
-	return BeginRegistrationResult{
-		Creation:    creation,
-		SessionData: *session,
-		User:        cloneUser(user),
-	}, nil
-}
-
-// FinishRegistration verifies a passkey registration response and stores its credential.
-func (s *Service) FinishRegistration(
-	ctx context.Context,
-	req FinishRegistrationRequest,
-) (FinishRegistrationResult, error) {
-	if err := ctx.Err(); err != nil {
-		return FinishRegistrationResult{}, err
-	}
-	if req.PrincipalID == "" {
-		return FinishRegistrationResult{}, errors.New("passkey: principal ID is required")
-	}
-	user, err := s.finishRegistrationUser(req)
-	if err != nil {
-		return FinishRegistrationResult{}, err
-	}
-	if len(req.Response) == 0 {
-		return FinishRegistrationResult{}, unauthenticated("registration response is required")
-	}
-
-	credentials, err := s.store.ListCredentials(ctx, s.config.RPID, user.Handle)
-	if err != nil {
-		return FinishRegistrationResult{}, internalError("list credentials", err)
-	}
-
-	parsed, err := s.parseCreationResponse(req.Response)
-	if err != nil {
-		return FinishRegistrationResult{}, unauthenticated("invalid registration response")
-	}
-	webUser, err := newWebAuthnUser(user, credentials)
-	if err != nil {
-		return FinishRegistrationResult{}, internalError("validate credentials", err)
-	}
-
-	session := sessionRequiringUserVerification(req.SessionData)
-	upstreamCredential, err := s.rp.CreateCredential(webUser, session, parsed)
-	if err != nil {
-		return FinishRegistrationResult{}, unauthenticated("registration verification failed")
-	}
-	if upstreamCredential == nil {
-		return FinishRegistrationResult{}, internalError(
-			"finish registration",
-			errors.New("relying party returned nil credential"),
-		)
-	}
-
-	identity := identityForCredential(s.config.RPID, user.Handle, upstreamCredential.ID)
-	credential := Credential{
-		RPID:         s.config.RPID,
-		PrincipalID:  user.PrincipalID,
-		UserHandle:   cloneBytes(user.Handle),
-		CredentialID: cloneBytes(upstreamCredential.ID),
-		WebAuthn:     cloneWebAuthnCredential(*upstreamCredential),
-	}
-	expectedRegistration := Registration{
-		User:       user,
-		Credential: credential,
-		Identity:   identity,
-	}
-	registration, err := s.store.CreateRegistration(ctx, expectedRegistration)
-	if err != nil {
-		if errors.Is(err, ErrCredentialExists) || errors.Is(err, ErrUserExists) {
-			return FinishRegistrationResult{}, err
-		}
-		return FinishRegistrationResult{}, internalError("create registration", err)
-	}
-	if err := validateRegistrationResult(registration, expectedRegistration); err != nil {
-		return FinishRegistrationResult{}, internalError("validate registration result", err)
-	}
-
-	return FinishRegistrationResult{
-		Identity:   identity,
-		Link:       registration.Link,
-		Credential: cloneCredential(registration.Credential),
-	}, nil
-}
-
-// BeginLogin starts a discoverable passkey login ceremony.
-func (s *Service) BeginLogin(ctx context.Context, _ BeginLoginRequest) (BeginLoginResult, error) {
-	if err := ctx.Err(); err != nil {
-		return BeginLoginResult{}, err
-	}
-
-	assertion, session, err := s.rp.BeginDiscoverableLogin(webauthn.WithUserVerification(protocol.VerificationRequired))
-	if err != nil {
-		return BeginLoginResult{}, internalError("begin login", err)
-	}
-	if assertion == nil || session == nil {
-		return BeginLoginResult{}, internalError("begin login", errors.New("relying party returned nil result"))
-	}
-
-	return BeginLoginResult{
-		Assertion:   assertion,
-		SessionData: *session,
-	}, nil
-}
-
-// FinishLogin verifies a discoverable passkey login response.
-func (s *Service) FinishLogin(ctx context.Context, req FinishLoginRequest) (FinishLoginResult, error) {
-	if err := ctx.Err(); err != nil {
-		return FinishLoginResult{}, err
-	}
-	if len(req.Response) == 0 {
-		return FinishLoginResult{}, unauthenticated("login response is required")
-	}
-
-	parsed, err := s.parseAssertionResponse(req.Response)
-	if err != nil {
-		return FinishLoginResult{}, unauthenticated("invalid login response")
-	}
-	session := sessionRequiringUserVerification(req.SessionData)
-	user, upstreamCredential, err := s.rp.ValidatePasskeyLogin(s.discoverableUserHandler(ctx), session, parsed)
-	if err != nil {
-		if errors.Is(err, authkit.ErrInternal) {
-			return FinishLoginResult{}, err
-		}
-		return FinishLoginResult{}, unauthenticated("login verification failed")
-	}
-	if upstreamCredential == nil {
-		return FinishLoginResult{}, internalError("finish login", errors.New("relying party returned nil credential"))
-	}
-	passkeyUser, ok := user.(webAuthnUser)
-	if !ok {
-		return FinishLoginResult{}, internalError("finish login", errors.New("unexpected WebAuthn user type"))
-	}
-	storedCredential, ok := credentialByID(passkeyUser.credentials, upstreamCredential.ID)
-	if !ok {
-		return FinishLoginResult{}, internalError(
-			"match credential",
-			fmt.Errorf("credential %q is not stored for passkey user", credentialIDString(upstreamCredential.ID)),
-		)
-	}
-
-	credential := Credential{
-		RPID:         storedCredential.RPID,
-		PrincipalID:  storedCredential.PrincipalID,
-		UserHandle:   cloneBytes(storedCredential.UserHandle),
-		CredentialID: cloneBytes(storedCredential.CredentialID),
-		WebAuthn:     cloneWebAuthnCredential(*upstreamCredential),
-	}
-	if upstreamCredential.Authenticator.CloneWarning {
-		if err := s.store.UpdateCredentialAfterLogin(ctx, credential); err != nil {
-			return FinishLoginResult{}, internalError("update credential after clone warning", err)
-		}
-
-		return FinishLoginResult{}, cloneWarning()
-	}
-
-	identity := identityForCredential(s.config.RPID, storedCredential.UserHandle, storedCredential.CredentialID)
-	if err := s.validateLinkedPrincipal(ctx, identity, passkeyUser.user.PrincipalID); err != nil {
-		return FinishLoginResult{}, err
-	}
-	if err := s.store.UpdateCredentialAfterLogin(ctx, credential); err != nil {
-		return FinishLoginResult{}, internalError("update credential after login", err)
-	}
-
-	return FinishLoginResult{
-		Identity:   identity,
-		User:       cloneUser(passkeyUser.user),
-		Credential: cloneCredential(credential),
-	}, nil
-}
-
-func (s *Service) validateLinkedPrincipal(
-	ctx context.Context,
-	identity authkit.Identity,
-	wantPrincipalID string,
-) error {
-	principal, err := s.store.ResolveIdentity(ctx, identity)
-	if errors.Is(err, authkit.ErrUnresolvedIdentity) {
-		return err
-	}
-	if err != nil {
-		return internalError("resolve identity", err)
-	}
-	if principal == nil {
-		return internalError("resolve identity", errors.New("store returned nil principal"))
-	}
-	if principal.ID != wantPrincipalID {
-		return internalError(
-			"resolve identity",
-			fmt.Errorf("identity resolved to principal %q, want %q", principal.ID, wantPrincipalID),
-		)
-	}
-
-	return nil
-}
-
-func (s *Service) registrationUser(
-	ctx context.Context,
-	req BeginRegistrationRequest,
-) (User, []Credential, error) {
-	user, err := s.store.FindUserByPrincipal(ctx, s.config.RPID, req.PrincipalID)
-	if err == nil {
-		credentials, listErr := s.store.ListCredentials(ctx, s.config.RPID, user.Handle)
-		if listErr != nil {
-			return User{}, nil, internalError("list credentials", listErr)
-		}
-
-		return cloneUser(user), credentials, nil
-	}
-	if !errors.Is(err, ErrUserNotFound) {
-		return User{}, nil, internalError("find user by principal", err)
-	}
-
-	handle := make([]byte, userHandleBytes)
-	if _, err := rand.Read(handle); err != nil {
-		return User{}, nil, internalError("generate user handle", err)
-	}
-
-	user = User{
-		RPID:        s.config.RPID,
-		PrincipalID: req.PrincipalID,
-		Handle:      handle,
-		Name:        req.Name,
-		DisplayName: req.DisplayName,
-	}
-
-	return cloneUser(user), nil, nil
-}
-
-func (s *Service) finishRegistrationUser(req FinishRegistrationRequest) (User, error) {
-	user := req.User
-	if user.RPID == "" && user.PrincipalID == "" && len(user.Handle) == 0 {
-		return User{}, unauthenticated("registration user session data is required")
-	}
-	if user.RPID != s.config.RPID {
-		return User{}, unauthenticated("registration user relying party does not match")
-	}
-	if user.PrincipalID != req.PrincipalID {
-		return User{}, unauthenticated("registration user principal does not match")
-	}
-	if len(user.Handle) == 0 {
-		return User{}, unauthenticated("registration user handle is required")
-	}
-	if user.Name == "" {
-		return User{}, unauthenticated("registration user name is required")
-	}
-	if user.DisplayName == "" {
-		return User{}, unauthenticated("registration user display name is required")
-	}
-
-	return cloneUser(user), nil
-}
-
-func (s *Service) discoverableUserHandler(ctx context.Context) webauthn.DiscoverableUserHandler {
-	return func(_, userHandle []byte) (webauthn.User, error) {
-		user, err := s.store.FindUserByHandle(ctx, s.config.RPID, userHandle)
-		if errors.Is(err, ErrUserNotFound) {
-			return nil, err
-		}
-		if err != nil {
-			return nil, internalError("find user by handle", err)
-		}
-		credentials, err := s.store.ListCredentials(ctx, s.config.RPID, user.Handle)
-		if err != nil {
-			return nil, internalError("list credentials", err)
-		}
-
-		webUser, err := newWebAuthnUser(user, credentials)
-		if err != nil {
-			return nil, internalError("validate credentials", err)
-		}
-
-		return webUser, nil
-	}
-}
-
+// validateConfig rejects Config values missing the relying-party fields that
+// the upstream library and ceremony correctness rely on.
 func validateConfig(config Config) error {
 	if strings.TrimSpace(config.RPID) == "" {
 		return errors.New("passkey: RP ID is required")
@@ -442,6 +134,10 @@ func validateConfig(config Config) error {
 	return nil
 }
 
+// passkeyAuthenticatorSelection returns the AuthenticatorSelection criteria
+// the package mandates for every ceremony: resident-key required, user
+// verification required. Centralizing the choice keeps Begin and Finish in
+// agreement and makes the security posture explicit at one read.
 func passkeyAuthenticatorSelection() protocol.AuthenticatorSelection {
 	return protocol.AuthenticatorSelection{
 		RequireResidentKey: protocol.ResidentKeyRequired(),
@@ -450,78 +146,21 @@ func passkeyAuthenticatorSelection() protocol.AuthenticatorSelection {
 	}
 }
 
-func credentialExclusions(user webAuthnUser) []protocol.CredentialDescriptor {
-	credentials := user.WebAuthnCredentials()
-	if len(credentials) == 0 {
-		return nil
-	}
-
-	return webauthn.Credentials(credentials).CredentialDescriptors()
-}
-
+// sessionRequiringUserVerification overwrites the session's UserVerification
+// flag to Required before the ceremony-finish call.
+//
+// Defends against a downgrade attack where the verifying parse runs against a
+// session whose UserVerification was lowered after the begin step: even if a
+// stale or tampered SessionData claims a weaker flag, the upstream library
+// receives Required.
 func sessionRequiringUserVerification(session webauthn.SessionData) webauthn.SessionData {
 	session.UserVerification = protocol.VerificationRequired
 
 	return session
 }
 
-func validateRegistrationResult(result RegistrationResult, expected Registration) error {
-	if err := validateRegistrationUser(result.User, expected.User); err != nil {
-		return err
-	}
-	if err := validateRegistrationCredential(result.Credential, expected.Credential); err != nil {
-		return err
-	}
-	if err := validateRegistrationLink(result.Link, expected); err != nil {
-		return err
-	}
-
-	return nil
-}
-
-func validateRegistrationUser(got User, want User) error {
-	switch {
-	case got.RPID != want.RPID:
-		return fmt.Errorf("registration user RP ID %q, want %q", got.RPID, want.RPID)
-	case got.PrincipalID != want.PrincipalID:
-		return fmt.Errorf("registration user principal %q, want %q", got.PrincipalID, want.PrincipalID)
-	case !bytes.Equal(got.Handle, want.Handle):
-		return errors.New("registration user handle does not match verified ceremony")
-	}
-
-	return nil
-}
-
-func validateRegistrationCredential(got Credential, want Credential) error {
-	switch {
-	case got.RPID != want.RPID:
-		return fmt.Errorf("registration credential RP ID %q, want %q", got.RPID, want.RPID)
-	case got.PrincipalID != want.PrincipalID:
-		return fmt.Errorf("registration credential principal %q, want %q", got.PrincipalID, want.PrincipalID)
-	case !bytes.Equal(got.UserHandle, want.UserHandle):
-		return errors.New("registration credential user handle does not match verified ceremony")
-	case !bytes.Equal(got.CredentialID, want.CredentialID):
-		return errors.New("registration credential ID does not match verified ceremony")
-	case len(got.WebAuthn.ID) > 0 && !bytes.Equal(got.WebAuthn.ID, want.CredentialID):
-		return errors.New("registration credential WebAuthn ID does not match verified ceremony")
-	}
-
-	return nil
-}
-
-func validateRegistrationLink(got authkit.ExternalIdentity, expected Registration) error {
-	switch {
-	case got.Provider != expected.Identity.Provider:
-		return fmt.Errorf("registration link provider %q, want %q", got.Provider, expected.Identity.Provider)
-	case got.Subject != expected.Identity.Subject:
-		return fmt.Errorf("registration link subject %q, want %q", got.Subject, expected.Identity.Subject)
-	case got.PrincipalID != expected.User.PrincipalID:
-		return fmt.Errorf("registration link principal %q, want %q", got.PrincipalID, expected.User.PrincipalID)
-	}
-
-	return nil
-}
-
+// enforcedTimeout produces a TimeoutConfig that the upstream library actually
+// honors. Without Enforce=true the library treats the duration as advisory.
 func enforcedTimeout(timeout time.Duration) webauthn.TimeoutConfig {
 	return webauthn.TimeoutConfig{
 		Enforce:    true,
@@ -530,6 +169,8 @@ func enforcedTimeout(timeout time.Duration) webauthn.TimeoutConfig {
 	}
 }
 
+// registrationTimeout returns the configured registration ceremony timeout
+// or the package default when unset.
 func registrationTimeout(config Config) time.Duration {
 	if config.RegistrationTimeout != 0 {
 		return config.RegistrationTimeout
@@ -538,6 +179,8 @@ func registrationTimeout(config Config) time.Duration {
 	return defaultRegistrationTimeout
 }
 
+// loginTimeout returns the configured login ceremony timeout or the package
+// default when unset.
 func loginTimeout(config Config) time.Duration {
 	if config.LoginTimeout != 0 {
 		return config.LoginTimeout
@@ -546,6 +189,9 @@ func loginTimeout(config Config) time.Duration {
 	return defaultLoginTimeout
 }
 
+// identityForCredential derives the authkit.Identity that names the verified
+// passkey ceremony output: Provider scoped to the relying party, Subject as
+// base64url(userHandle), CredentialID as base64url(credentialID).
 func identityForCredential(rpID string, userHandle []byte, credentialID []byte) authkit.Identity {
 	return authkit.Identity{
 		Provider:     providerPrefix + rpID,
@@ -554,6 +200,8 @@ func identityForCredential(rpID string, userHandle []byte, credentialID []byte) 
 	}
 }
 
+// credentialIDString renders credentialID as the base64url form used in
+// authkit identity subjects and error messages.
 func credentialIDString(credentialID []byte) string {
 	return base64.RawURLEncoding.EncodeToString(credentialID)
 }

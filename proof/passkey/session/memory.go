@@ -14,6 +14,9 @@ const (
 	maxIDAttempts  = 4
 )
 
+// sessionKind tags a stored session with the ceremony flow it belongs to so a
+// registration session can never be redeemed at the login finish step (and
+// vice versa). Without this tag a single ID could be replayed across flows.
 type sessionKind string
 
 const (
@@ -28,6 +31,10 @@ type MemoryStore struct {
 	sessions map[string]memorySession
 }
 
+var _ Store = (*MemoryStore)(nil)
+
+// memorySession is the in-memory record for one ceremony's session data,
+// keyed by the kind it belongs to so cross-flow redemption fails fast.
 type memorySession struct {
 	kind         sessionKind
 	registration Registration
@@ -110,6 +117,9 @@ func (s *MemoryStore) TakeLogin(ctx context.Context, id string) (Login, error) {
 	return cloneLogin(session.login), nil
 }
 
+// put inserts session under a freshly-generated opaque ID, retrying on the
+// astronomically unlikely event of a collision and proactively pruning expired
+// entries so memory does not grow unbounded across long-running processes.
 func (s *MemoryStore) put(session memorySession) (string, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -132,6 +142,13 @@ func (s *MemoryStore) put(session memorySession) (string, error) {
 	return "", errors.New("passkey/session: generate unique session ID")
 }
 
+// take redeems the session identified by id once and only once.
+//
+// The delete happens before the kind and expiry checks so a session presented
+// for the wrong flow (registration session at login finish, or vice versa)
+// or an expired session is consumed rather than left available for a replay.
+// Returning ErrNotFound for a kind mismatch (rather than a more specific
+// error) avoids leaking whether the ID belonged to the other flow.
 func (s *MemoryStore) take(id string, kind sessionKind) (memorySession, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -152,6 +169,9 @@ func (s *MemoryStore) take(id string, kind sessionKind) (memorySession, error) {
 	return session, nil
 }
 
+// pruneExpiredLocked drops every session past its expiration. Called under
+// the store mutex during put so memory cannot grow unbounded even when callers
+// never finish their ceremonies.
 func (s *MemoryStore) pruneExpiredLocked(now time.Time) {
 	for id, session := range s.sessions {
 		if sessionExpired(session.expiresAt, now) {
@@ -160,10 +180,13 @@ func (s *MemoryStore) pruneExpiredLocked(now time.Time) {
 	}
 }
 
+// sessionExpired treats both a zero expiration and a non-future expiration as
+// expired so a session can never be redeemed past its window.
 func sessionExpired(expiresAt time.Time, now time.Time) bool {
 	return expiresAt.IsZero() || !expiresAt.After(now)
 }
 
+// newSessionID returns a cryptographically-random base64url session ID.
 func newSessionID() (string, error) {
 	raw := make([]byte, sessionIDBytes)
 	if _, err := rand.Read(raw); err != nil {
