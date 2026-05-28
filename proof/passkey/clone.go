@@ -9,9 +9,9 @@ import (
 )
 
 // Defensive copies in this file protect ceremony state and credential records
-// from in-place mutation after they cross the package boundary. The
-	// upstream webauthn.Credential carries several mutable byte slices and maps
-// that callers could otherwise overwrite — corrupting stored credentials,
+// from in-place mutation after they cross the package boundary. The upstream
+// webauthn.Credential carries several mutable byte slices and maps that
+// callers could otherwise overwrite — corrupting stored credentials,
 // invalidating clone-warning detection, or skewing the next verification.
 
 // cloneConfig returns a deep copy of config so a Service can outlive any
