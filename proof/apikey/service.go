@@ -91,6 +91,8 @@ func (s *Service) VerifyAPIToken(ctx context.Context, token string) (VerifiedTok
 	}
 
 	stored, err := s.store.FindToken(ctx, tokenID)
+	// Token-not-found collapses to the generic unauthenticated response so the API never
+	// leaks whether a specific token ID exists in storage.
 	if errors.Is(err, ErrTokenNotFound) {
 		return VerifiedToken{}, unauthenticated("token not found")
 	}
@@ -99,6 +101,8 @@ func (s *Service) VerifyAPIToken(ctx context.Context, token string) (VerifiedTok
 	}
 
 	secretHash := hashSecret(secret)
+	// Constant-time comparison defends against timing side-channel attacks that could
+	// otherwise reveal the stored secret hash byte by byte.
 	if subtle.ConstantTimeCompare(secretHash[:], stored.SecretHash[:]) != 1 {
 		return VerifiedToken{}, unauthenticated("token secret mismatch")
 	}
@@ -140,10 +144,13 @@ func (s *Service) RevokeToken(ctx context.Context, tokenID string) error {
 	return nil
 }
 
+// formatToken assembles the opaque token form ak_<tokenID>_<secret>.
 func formatToken(tokenID string, secret string) string {
 	return tokenPartPrefix + tokenID + tokenSeparator + secret
 }
 
+// parseToken splits an opaque ak_<tokenID>_<secret> token into its parts, rejecting any
+// shape that would let an attacker hide separator characters inside the secret.
 func parseToken(token string) (string, string, bool) {
 	rest, ok := strings.CutPrefix(token, tokenPartPrefix)
 	if !ok {
@@ -158,10 +165,13 @@ func parseToken(token string) (string, string, bool) {
 	return tokenID, secret, true
 }
 
+// hashSecret returns the SHA-256 hash of secret used as the at-rest comparison value.
 func hashSecret(secret string) [sha256.Size]byte {
 	return sha256.Sum256([]byte(secret))
 }
 
+// unauthenticated wraps reason as an authkit.ErrUnauthenticated so callers can detect
+// auth failures with errors.Is without inspecting message strings.
 func unauthenticated(reason string) error {
 	return fmt.Errorf("%w: %s", authkit.ErrUnauthenticated, reason)
 }
