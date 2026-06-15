@@ -78,6 +78,20 @@ func TestServerRendersPublicPages(t *testing.T) {
 	assert.NotEmpty(t, findCookie(t, loginRecorder, csrfCookieName).Value)
 }
 
+func TestServerUsesDefaultPasskeySessionStore(t *testing.T) {
+	server := newFakeAuthServer(t, &fakeAuthRuntime{})
+
+	_, ok := server.passkeySessions.(*passkeysession.MemoryStore)
+	assert.True(t, ok)
+}
+
+func TestServerUsesConfiguredPasskeySessionStore(t *testing.T) {
+	store := passkeysession.NewMemoryStore()
+	server := newFakeAuthServer(t, &fakeAuthRuntime{}, WithPasskeySessionStore(store))
+
+	assert.Same(t, store, server.passkeySessions)
+}
+
 func TestServerRequiresAuthenticationForPasteCreation(t *testing.T) {
 	server := newTestServer(t, testPasteID)
 
@@ -1005,7 +1019,7 @@ func newTestServerWithAuth(
 	}
 }
 
-func newFakeAuthServer(t *testing.T, auth *fakeAuthRuntime) *Server {
+func newFakeAuthServer(t *testing.T, auth *fakeAuthRuntime, opts ...Option) *Server {
 	t.Helper()
 
 	sequence := sequentialIDs(testPasteID)
@@ -1015,7 +1029,7 @@ func newFakeAuthServer(t *testing.T, auth *fakeAuthRuntime) *Server {
 		paste.WithClock(fixedTime),
 	)
 	require.NoError(t, err)
-	server, err := newServer(service, auth)
+	server, err := newServer(service, auth, opts...)
 	require.NoError(t, err)
 
 	return server

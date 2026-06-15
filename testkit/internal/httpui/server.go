@@ -32,6 +32,24 @@ type Server struct {
 	templates       *templateSet
 }
 
+type options struct {
+	passkeySessions passkeysession.Store
+}
+
+// Option configures a Server.
+type Option func(*options)
+
+// WithPasskeySessionStore configures the store used for temporary passkey
+// registration and login ceremony sessions. Nil leaves the default in-memory
+// store in place.
+func WithPasskeySessionStore(store passkeysession.Store) Option {
+	return func(opts *options) {
+		if store != nil {
+			opts.passkeySessions = store
+		}
+	}
+}
+
 type authRuntime interface {
 	ExchangeAPIToken(ctx context.Context, token string) (exchange.APITokenResult, error)
 	ExchangeOIDCToken(ctx context.Context, plaintext string) (exchange.IdentityResult, error)
@@ -58,15 +76,15 @@ type authRuntime interface {
 }
 
 // NewServer constructs a testkit HTTP UI server.
-func NewServer(pastes *paste.Service, auth *authflow.Runtime) (*Server, error) {
+func NewServer(pastes *paste.Service, auth *authflow.Runtime, opts ...Option) (*Server, error) {
 	if auth == nil {
 		return nil, errors.New("httpui: auth runtime is required")
 	}
 
-	return newServer(pastes, auth)
+	return newServer(pastes, auth, opts...)
 }
 
-func newServer(pastes *paste.Service, auth authRuntime) (*Server, error) {
+func newServer(pastes *paste.Service, auth authRuntime, opts ...Option) (*Server, error) {
 	if pastes == nil {
 		return nil, errors.New("httpui: paste service is required")
 	}
@@ -84,10 +102,17 @@ func newServer(pastes *paste.Service, auth authRuntime) (*Server, error) {
 		return nil, fmt.Errorf("httpui: prepare static assets: %w", err)
 	}
 
+	cfg := defaultOptions()
+	for _, opt := range opts {
+		if opt != nil {
+			opt(&cfg)
+		}
+	}
+
 	server := &Server{
 		auth:            auth,
 		csrf:            newCSRFProtector(),
-		passkeySessions: passkeysession.NewMemoryStore(),
+		passkeySessions: cfg.passkeySessions,
 		pastes:          pastes,
 		templates:       templates,
 	}
@@ -119,6 +144,12 @@ func newServer(pastes *paste.Service, auth authRuntime) (*Server, error) {
 	server.handler = mux
 
 	return server, nil
+}
+
+func defaultOptions() options {
+	return options{
+		passkeySessions: passkeysession.NewMemoryStore(),
+	}
 }
 
 // ServeHTTP serves an HTTP request.

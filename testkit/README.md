@@ -85,7 +85,7 @@ routes.
 
 ## Persistence
 
-By default, testkit stores pastes in process memory. Restarting the server clears them.
+By default, testkit stores pastes and passkey ceremony sessions in process memory. Restarting the server clears them.
 
 Set `TESTKIT_DATABASE_URL` to use PostgreSQL paste persistence instead:
 
@@ -94,7 +94,7 @@ TESTKIT_DATABASE_URL='postgres://testkit:testkit@localhost:5432/testkit?sslmode=
   go run ./testkit/cmd/testkit
 ```
 
-When `TESTKIT_DATABASE_URL` is set, startup opens a Postgres pool, runs testkit's `testkit_*` paste migrations, runs authkit's Postgres migrations, stores paste data in `testkit_*` tables, and stores authkit principals/API tokens in `authkit_*` tables.
+When `TESTKIT_DATABASE_URL` is set, startup opens a Postgres pool, runs testkit's `testkit_*` paste migrations, runs authkit's Postgres migrations, stores paste data in `testkit_*` tables, and stores authkit principals/API tokens/passkey ceremony sessions in `authkit_*` tables.
 
 Without `TESTKIT_DATABASE_URL`, both paste data and authkit state are in memory.
 
