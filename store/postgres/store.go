@@ -17,10 +17,11 @@ const (
 )
 
 // Store persists authkit principals, roles, provisioning rules, identity
-// links, API tokens, and OIDC provider trust in PostgreSQL. A single Store
-// implements every authkit storage port (see `internal/storetest.Store`);
-// domain methods are split across sibling files in this package by domain
-// (principal, role, provisioning, identity, oidc, token, passkey).
+// links, API tokens, OIDC provider trust, passkeys, and temporary passkey
+// ceremony sessions in PostgreSQL. A single Store implements every authkit
+// storage port (see `internal/storetest.Store`); domain methods are split
+// across sibling files in this package by domain (principal, role,
+// provisioning, identity, oidc, token, passkey).
 //
 // All exported methods are safe for concurrent use. Multi-write operations
 // (CreateProvisioningRule, UpdateProvisioningRule, ProvisionIdentity, and

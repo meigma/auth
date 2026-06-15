@@ -18,6 +18,7 @@ import (
 
 	"github.com/meigma/authkit"
 	"github.com/meigma/authkit/proof/oidc"
+	passkeysession "github.com/meigma/authkit/proof/passkey/session"
 	"github.com/meigma/authkit/testkit/internal/authflow"
 )
 
@@ -254,6 +255,17 @@ func TestNewStoresTrustsConfiguredOIDCProvider(t *testing.T) {
 	assert.Equal(t, "Ada Lovelace", result.Principal.DisplayName)
 	assert.Equal(t, "ada@example.test", result.Principal.Attributes["email"])
 	assert.Equal(t, result.Principal.ID, result.AccessToken.PrincipalID)
+}
+
+func TestNewStoresUsesMemoryPasskeySessionStoreByDefault(t *testing.T) {
+	ctx := context.Background()
+
+	stores, cleanup, err := newStores(ctx)
+	require.NoError(t, err)
+	t.Cleanup(cleanup)
+
+	_, ok := stores.passkeySessions.(*passkeysession.MemoryStore)
+	assert.True(t, ok)
 }
 
 func mapGetenv(values map[string]string) func(string) string {

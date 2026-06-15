@@ -13,6 +13,7 @@ import (
 
 	"github.com/jackc/pgx/v5/pgxpool"
 
+	passkeysession "github.com/meigma/authkit/proof/passkey/session"
 	authmemory "github.com/meigma/authkit/store/memory"
 	authpostgres "github.com/meigma/authkit/store/postgres"
 	"github.com/meigma/authkit/testkit/internal/authflow"
@@ -72,7 +73,11 @@ func run(ctx context.Context, out io.Writer) error {
 	if err != nil {
 		return err
 	}
-	handler, err := httpui.NewServer(pasteService, authRuntime)
+	handler, err := httpui.NewServer(
+		pasteService,
+		authRuntime,
+		httpui.WithPasskeySessionStore(stores.passkeySessions),
+	)
 	if err != nil {
 		return err
 	}
@@ -112,8 +117,9 @@ func run(ctx context.Context, out io.Writer) error {
 }
 
 type stores struct {
-	pastes paste.Repository
-	auth   authflow.Store
+	pastes          paste.Repository
+	auth            authflow.Store
+	passkeySessions passkeysession.Store
 }
 
 func newStores(ctx context.Context) (stores, func(), error) {
@@ -125,8 +131,9 @@ func newStores(ctx context.Context) (stores, func(), error) {
 		}
 
 		return stores{
-			pastes: testkitmemory.NewStore(),
-			auth:   authStore,
+			pastes:          testkitmemory.NewStore(),
+			auth:            authStore,
+			passkeySessions: passkeysession.NewMemoryStore(),
 		}, func() {}, nil
 	}
 
@@ -164,7 +171,8 @@ func newStores(ctx context.Context) (stores, func(), error) {
 	}
 
 	return stores{
-		pastes: pasteStore,
-		auth:   authStore,
+		pastes:          pasteStore,
+		auth:            authStore,
+		passkeySessions: authStore,
 	}, pool.Close, nil
 }
